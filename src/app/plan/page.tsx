@@ -14,6 +14,8 @@ import { GOAL_DEFAULTS, goalProgress, type GoalRow } from "@/lib/plan/goals.ts";
 import { TEMPLATES, phaseLabel, type PlanWeek } from "@/lib/plan/generator.ts";
 import { AtpChart, type AtpWeek } from "@/components/plan/AtpChart.tsx";
 import { FitLink } from "@/components/plan/WorkoutDetail.tsx";
+import { loadEfforts } from "@/lib/data/peaks.ts";
+import { fmtRaceTime, predictRace } from "@/lib/predict/race.ts";
 import { archivePlan, createEvent, createGoal, createPlan, deleteEvent, setGoalStatus } from "./actions.ts";
 
 export const dynamic = "force-dynamic";
@@ -41,6 +43,12 @@ export default async function PlanPage({ searchParams }: { searchParams: Promise
     loadInsightContext(db, today),
   ]);
   const events = (eventsRes.data ?? []) as EventRow[];
+  const [estRes, efforts] = await Promise.all([
+    db.from("threshold_estimates").select("date, cs_mps, d_prime_m, cs_se_pct").eq("quality", "good").lte("date", today).order("date", { ascending: false }).limit(1),
+    loadEfforts(db),
+  ]);
+  const est = estRes.data?.[0] as { date: string; cs_mps: number; d_prime_m: number; cs_se_pct: number | null } | undefined;
+  const cs = est && num(est.cs_mps) ? { date: est.date, csMps: num(est.cs_mps) as number, dPrimeM: num(est.d_prime_m) ?? 150, seCsPct: num(est.cs_se_pct) } : null;
   const upcoming = events.filter((e) => e.date >= today);
   const goals = ((goalsRes.data ?? []) as GoalRow[]).map((g) => ({ ...g, target: num(g.target) }));
   const z = planZones(zones);
@@ -111,6 +119,14 @@ export default async function PlanPage({ searchParams }: { searchParams: Promise
                   {e.distance_m ? `, ${fmtKm(Number(e.distance_m))}` : ""}
                   {e.goal_time_s ? `, goal ${fmtDuration(e.goal_time_s)}` : ""}
                 </p>
+                {(() => {
+                  const p = e.distance_m ? predictRace(Number(e.distance_m), cs, efforts, today) : null;
+                  return p ? (
+                    <p className="small" style={{ margin: "4px 0 0" }}>
+                      Predicted today: <strong>{fmtRaceTime(p.seconds)}</strong> <span className="muted">({fmtRaceTime(p.low)} to {fmtRaceTime(p.high)}) · <Link href="/insights?view=forecast">Forecast</Link></span>
+                    </p>
+                  ) : null;
+                })()}
                 <form action={deleteEvent} style={{ marginTop: 8 }}>
                   <input type="hidden" name="id" value={e.id} />
                   <button type="submit" className="quiet small-btn">Remove</button>

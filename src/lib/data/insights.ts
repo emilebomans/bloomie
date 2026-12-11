@@ -4,6 +4,7 @@ import { num } from "../format.ts";
 import { sportFamily } from "../sports.ts";
 import { hrBands, latestZones } from "./zones.ts";
 import type { Ctx } from "../insights/types.ts";
+import { riskReport } from "../predict/risk.ts";
 import type { ExperimentRow, ResponseRow } from "../insights/engine.ts";
 
 /** Days of history loaded: the longest lookback (90 days) on top of the oldest "as of" date (90 days back). */
@@ -45,7 +46,7 @@ export async function loadInsightContext(db: SupabaseClient, today: string): Pro
     for (const l of data ?? []) laps.push({ activityId: Number(l.activity_id), durationS: num(l.duration_s) ?? 0, avgHr: num(l.avg_hr) });
   }
 
-  return {
+  const ctx: Ctx = {
     today,
     days: (health.data ?? []).map((h) => ({
       date: String(h.date),
@@ -71,6 +72,28 @@ export async function loadInsightContext(db: SupabaseClient, today: string): Pro
     })),
     zones: hrBands(zones),
   };
+  ctx.personalRisk = await personalRisk(db, ctx);
+  return ctx;
+}
+
+/** Today's chance of a bad day from the personal model, or null while it is still learning. */
+async function personalRisk(db: SupabaseClient, ctx: Ctx): Promise<Ctx["personalRisk"]> {
+  const { data } = await db.from("workout_logs").select("feel, activities(local_date)").lte("feel", 2);
+  const bad = new Set<string>(ctx.logs.filter((l) => l.illness || l.pain).map((l) => l.date));
+  for (const w of (data ?? []) as { activities: { local_date: string } | { local_date: string }[] | null }[]) {
+    const a = Array.isArray(w.activities) ? w.activities[0] : w.activities;
+    if (a?.local_date) bad.add(a.local_date);
+  }
+  const r = riskReport(
+    {
+      health: ctx.days.map((d) => ({ date: d.date, hrvMs: d.hrv, restingHr: d.rhr, sleepH: d.sleepH, stress: d.stress })),
+      load: ctx.load.map((l) => ({ date: l.date, tss: l.tss, tsb: l.tsb })),
+      badDays: bad,
+    },
+    ctx.today,
+  );
+  if (r.status !== "ready" || r.today === null) return null;
+  return { prob: r.today, base: r.model.baseRate, top: r.signals[0].label.toLowerCase() };
 }
 
 export async function loadResponses(db: SupabaseClient): Promise<ResponseRow[]> {

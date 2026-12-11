@@ -572,6 +572,9 @@ export function checkRisk(ctx: Ctx): Part {
   const logs3 = ctx.logs.filter((l) => l.date > addDays(ctx.today, -3) && l.date <= ctx.today);
   if (logs3.some((l) => l.illness)) signals.push("sickness logged");
   else if (logs3.some((l) => l.pain || (l.soreness ?? 0) >= 4)) signals.push("pain or heavy soreness logged");
+  // Once the personal model has learned, it counts as a signal when it rates today at least twice your usual risk.
+  const pr = ctx.personalRisk;
+  if (pr && pr.prob >= Math.max(0.3, 2 * pr.base)) signals.push(`your own model puts the chance of a bad day in the next 2 days at ${Math.round(pr.prob * 100)}% (usually ${Math.round(pr.base * 100)}%), mostly from ${pr.top}`);
   m.value = signals.length;
 
   const insights: Insight[] = [];
@@ -645,5 +648,6 @@ export function asOf(ctx: Ctx, date: string): Ctx {
     load: ctx.load.filter((l) => l.date <= date),
     thresholds: ctx.thresholds.filter((t) => t.date <= date),
     logs: ctx.logs.filter((l) => l.date <= date),
+    personalRisk: date === ctx.today ? ctx.personalRisk : null,
   };
 }

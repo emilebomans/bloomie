@@ -7,6 +7,8 @@ import { TIME_ZONE } from "@/lib/env.ts";
 import { loadExperiments, loadInsightContext, loadResponses } from "@/lib/data/insights.ts";
 import { evaluate, experimentResult, monthlyReview, weeklyReview } from "@/lib/insights/engine.ts";
 import { NowView, WeekView, MonthView, ExperimentsView } from "@/components/insights/InsightsViews.tsx";
+import { ForecastView } from "@/components/insights/ForecastView.tsx";
+import { loadPredictions } from "@/lib/data/predict.ts";
 
 export const dynamic = "force-dynamic";
 
@@ -15,6 +17,7 @@ const VIEWS = [
   { key: "week", label: "Weekly review" },
   { key: "month", label: "Monthly" },
   { key: "experiments", label: "Experiments" },
+  { key: "forecast", label: "Forecast" },
 ];
 
 export default async function InsightsPage({ searchParams }: { searchParams: Promise<{ view?: string; saved?: string; error?: string }> }) {
@@ -51,6 +54,7 @@ export default async function InsightsPage({ searchParams }: { searchParams: Pro
       {view === "experiments" ? (
         <ExperimentsView today={today} error={error ?? null} items={experiments.map((e) => ({ e, result: experimentResult(ctx.days, e, today) }))} />
       ) : null}
+      {view === "forecast" ? <ForecastView d={await loadPredictions(db, ctx)} today={today} /> : null}
       <p className="small muted" style={{ marginTop: 32 }}>
         Targets and sources are listed in docs/insights-research.md. They are starting values: Bloomie is not a doctor, and a persistent health concern needs one.
       </p>

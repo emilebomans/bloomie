@@ -1,0 +1,98 @@
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { addDays } from "../metrics/dates.ts";
+import { num } from "../format.ts";
+import { readinessFor } from "../metrics/readiness.ts";
+import { sportFamily } from "../sports.ts";
+import { latestZones } from "../data/zones.ts";
+import { activePlan, loadSessions, planZones, sessionWorkout, SESSION_COLS, type SessionRow } from "../data/plan.ts";
+import { signals } from "../plan/rules.ts";
+import { totals, type Workout } from "../plan/library.ts";
+import type { PlanWeek } from "../plan/generator.ts";
+import { workoutFor, type Change, type GuardSession, type GuardState } from "./guard.ts";
+
+export async function guardState(db: SupabaseClient, today: string): Promise<GuardState> {
+  const [sessions, plan, zones, health, load, logs, acts] = await Promise.all([
+    loadSessions(db, addDays(today, -7), addDays(today, 63)),
+    activePlan(db),
+    latestZones(db),
+    db.from("daily_health").select("date, hrv_ms, resting_hr, sleep_h").gte("date", addDays(today, -61)).lte("date", today),
+    db.from("daily_load").select("tsb").lte("date", today).order("date", { ascending: false }).limit(1),
+    db.from("daily_log").select("illness, pain").gte("date", addDays(today, -1)).lte("date", today),
+    db.from("activities").select("sport, duration_s").gte("local_date", addDays(today, -27)).lte("local_date", today),
+  ]);
+  const z = planZones(zones);
+  const r = readinessFor(
+    today,
+    ((health.data ?? []) as { date: string; hrv_ms: number | null; resting_hr: number | null; sleep_h: number | null }[]).map((h) => ({ date: h.date, hrvMs: num(h.hrv_ms), restingHr: num(h.resting_hr), sleepH: num(h.sleep_h) })),
+  );
+  const l = (logs.data ?? []) as { illness: boolean; pain: boolean }[];
+  const sig = signals({ readiness: r, tsb: num((load.data?.[0] as { tsb: number } | undefined)?.tsb), illness: false, pain: false });
+  const weekTargets: Record<string, number> = {};
+  for (const w of (plan?.weeks ?? []) as PlanWeek[]) weekTargets[w.week_start] = w.hours;
+  const runSec = ((acts.data ?? []) as { sport: string; duration_s: number | null }[]).filter((a) => sportFamily(a.sport) === "run").reduce((a, x) => a + Number(x.duration_s ?? 0), 0);
+  return {
+    today,
+    sessions: sessions.map((s) => toGuard(s, z)),
+    signals: sig,
+    illnessOrPain: l.some((x) => x.illness || x.pain),
+    weekTargets,
+    recentRunHours: runSec / 3600 / 4,
+    zones: z,
+  };
+}
+
+export function toGuard(s: SessionRow, z: ReturnType<typeof planZones>): GuardSession {
+  const w = sessionWorkout(s);
+  const t = w ? totals(w, z) : { seconds: s.planned_duration_s ?? 0, tss: s.planned_tss ?? 0 };
+  return {
+    id: s.id,
+    date: s.date,
+    slot: s.slot,
+    type: s.session_type,
+    title: s.title ?? w?.name ?? s.session_type,
+    seconds: s.planned_duration_s ?? t.seconds,
+    tss: s.planned_tss ?? t.tss,
+    running: (w?.sport ?? "running") === "running" && !["strength", "core", "cross", "rest"].includes(s.session_type),
+    status: s.status,
+  };
+}
+
+/** Writes an accepted change. The caller has already checked it with checkChange. */
+export async function applyChange(db: SupabaseClient, c: Change, z: ReturnType<typeof planZones>, note: string): Promise<void> {
+  const now = new Date().toISOString();
+  if (c.kind === "add") {
+    const w = workoutFor(c.workout_key) as Workout;
+    const t = totals(w, z);
+    const { error } = await db.from("plan_sessions").insert({
+      date: c.date,
+      slot: c.slot ?? "single",
+      session_type: w.type,
+      title: w.name,
+      workout_key: w.key,
+      structure: { workout: w },
+      planned_duration_s: t.seconds,
+      planned_distance_m: w.sport === "running" ? t.metres : null,
+      planned_tss: t.tss,
+      created_by: "chat",
+      reason: note,
+    });
+    if (error) throw new Error(error.message);
+    return;
+  }
+  const { data } = await db.from("plan_sessions").select(SESSION_COLS).eq("id", c.session_id).maybeSingle();
+  const s = data as SessionRow | null;
+  if (!s) throw new Error("That session no longer exists.");
+  const original = s.original ?? { session_type: s.session_type, title: s.title, structure: s.structure, planned_duration_s: s.planned_duration_s, planned_tss: s.planned_tss };
+  let patch: Record<string, unknown>;
+  if (c.kind === "swap") {
+    const w = workoutFor(c.workout_key) as Workout;
+    const t = totals(w, z);
+    patch = { session_type: w.type, title: w.name, workout_key: w.key, structure: { ...s.structure, workout: w }, planned_duration_s: t.seconds, planned_distance_m: w.sport === "running" ? t.metres : null, planned_tss: t.tss, original, rule: "coach", reason: note, created_by: "chat" };
+  } else if (c.kind === "move") {
+    patch = { date: c.new_date, status: "planned", rule: "coach", reason: note, adjusted_on: null };
+  } else {
+    patch = { status: "skipped", rule: "coach", reason: note };
+  }
+  const { error } = await db.from("plan_sessions").update({ ...patch, updated_at: now }).eq("id", c.session_id);
+  if (error) throw new Error(error.message);
+}

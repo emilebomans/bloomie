@@ -384,3 +384,21 @@ tr.current td { background: var(--sunk); font-weight: 600; }
 .c-tag.c-done { background: color-mix(in srgb, var(--easy) 25%, transparent); }
 .c-tag.c-partial { background: color-mix(in srgb, var(--threshold) 25%, transparent); }
 .c-tag.c-off { background: color-mix(in srgb, var(--fatigue) 25%, transparent); }
+
+/* Coach */
+.chat { display: grid; gap: 12px; margin: 8px 0 16px; }
+.msg { border-radius: var(--r-md); padding: 10px 14px; background: var(--panel); border: 1px solid var(--line); scroll-margin-top: 70px; }
+.msg.user { background: var(--sunk); border-color: transparent; margin-left: 12%; }
+.msg.assistant { margin-right: 6%; }
+.msg .who { font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); margin-bottom: 2px; }
+.msg .body p { margin: 0 0 8px; }
+.msg .body p:last-child { margin-bottom: 0; }
+.msg .body ul { margin: 0 0 8px; padding-left: 20px; }
+.msg details { margin-top: 8px; }
+.proposal { margin-top: 10px; border: 1px solid var(--line); border-left: 4px solid var(--focus); border-radius: var(--r-sm); padding: 8px 10px; }
+.proposal.accepted { border-left-color: var(--easy); }
+.proposal.declined { border-left-color: var(--other); opacity: 0.75; }
+.proposal.blocked { border-left-color: var(--hard); }
+.composer { display: grid; gap: 8px; position: sticky; bottom: 0; background: var(--bg); padding: 8px 0 12px; }
+.composer textarea { width: 100%; resize: vertical; }
+.chips form { display: inline; }

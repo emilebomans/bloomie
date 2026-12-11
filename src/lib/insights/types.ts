@@ -52,6 +52,8 @@ export type Ctx = {
   thresholds: ThresholdEst[];
   logs: LogDay[];
   zones: { lthr: number; lt1: number };
+  /** Today's chance of a bad day from the personal model, once it has learned (Sprint 7). */
+  personalRisk?: { prob: number; base: number; top: string } | null;
 };
 
 // ---------- Outputs ----------
