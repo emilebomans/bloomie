@@ -1,0 +1,33 @@
+{
+  "name": "bloomie",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Personal training dashboard and auto-coach on Garmin data, Norwegian-method style.",
+  "type": "module",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "typecheck": "tsc --noEmit",
+    "test": "node --test \"src/**/*.test.ts\"",
+    "backfill": "node --env-file=.env.local scripts/backfill.ts"
+  },
+  "dependencies": {
+    "@garmin/fitsdk": "^21.158.0",
+    "@supabase/ssr": "^0.6.1",
+    "@supabase/supabase-js": "^2.49.0",
+    "fflate": "^0.8.2",
+    "next": "^15.5.0",
+    "react": "^19.1.0",
+    "react-dom": "^19.1.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.15.0",
+    "@types/react": "^19.1.0",
+    "@types/react-dom": "^19.1.0",
+    "typescript": "^5.8.0"
+  }
+}
