@@ -7,6 +7,12 @@ import { syncRecent } from "@/lib/sync-recent.ts";
 import { readinessFor, type HealthDay } from "@/lib/metrics/readiness.ts";
 import { addDays, todayIso } from "@/lib/metrics/dates.ts";
 import { TIME_ZONE } from "@/lib/env.ts";
+import { DISTANCE_PEAKS, DURATION_PEAKS, PEAK_WINDOWS, rampRates, top3, type LoadRow as AnalyticsLoad } from "@/lib/analytics.ts";
+import { loadEfforts } from "@/lib/data/peaks.ts";
+import { hrBands, latestZones } from "@/lib/data/zones.ts";
+import { intensitySplit, addSplit } from "@/lib/intensity.ts";
+import { fmtDayShort, fmtDuration, fmtHours, mondayOf } from "@/lib/format.ts";
+import { Ribbon } from "@/components/Ribbon.tsx";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60; // room for the "Sync now" action
@@ -34,6 +40,33 @@ export default async function Today() {
     supabase.from("activities").select("id, local_date, name, sport, duration_s, distance_m, tss").order("start_time", { ascending: false }).limit(7),
     supabase.from("sync_runs").select("finished_at, ok").order("started_at", { ascending: false }).limit(1),
   ]);
+  const weekStart = mondayOf(today);
+  const [loadHist, weekActs, zones, efforts] = await Promise.all([
+    supabase.from("daily_load").select("date, tss, ctl, atl, tsb").gte("date", addDays(today, -40)).lte("date", today).order("date"),
+    supabase.from("activities").select("id, duration_s").gte("local_date", weekStart).lte("local_date", today),
+    latestZones(supabase),
+    loadEfforts(supabase),
+  ]);
+  const weekRows = (weekActs.data ?? []) as { id: number; duration_s: number | null }[];
+  const weekLaps = weekRows.length
+    ? ((await supabase.from("laps").select("activity_id, duration_s, avg_hr").in("activity_id", weekRows.map((a) => a.id))).data ?? [])
+    : [];
+  const bands = hrBands(zones);
+  const weekSplit = weekRows
+    .map((a) => intensitySplit((weekLaps as { activity_id: number; duration_s: number | null; avg_hr: number | null }[]).filter((x) => x.activity_id === a.id), bands.lthr, bands.lt1))
+    .reduce(addSplit, { easy: 0, threshold: 0, hard: 0 });
+  const weekSeconds = weekRows.reduce((acc, a) => acc + Number(a.duration_s ?? 0), 0);
+  const ramp28 = rampRates((loadHist.data ?? []) as AnalyticsLoad[], today, [28])[0];
+  // Medals earned in the last 14 days, in any category and window.
+  const recent: { cat: string; win: string; rank: 1 | 2 | 3; id: number; date: string; text: string }[] = [];
+  for (const c of [...DISTANCE_PEAKS, ...DURATION_PEAKS]) {
+    for (const w of [...PEAK_WINDOWS].reverse()) {
+      for (const t of top3(efforts.get(c.key) ?? [], today, w.days)) {
+        if (t.effort.date < addDays(today, -13) || recent.some((x) => x.cat === c.label && x.id === t.effort.activityId)) continue;
+        recent.push({ cat: c.label, win: w.label, rank: t.rank, id: t.effort.activityId, date: t.effort.date, text: c.kind === "distance" ? fmtDuration(t.effort.seconds) : `${(t.effort.metres / 1000).toFixed(2)} km` });
+      }
+    }
+  }
 
   const history: HealthDay[] = ((health.data ?? []) as HealthRow[]).map((h) => ({
     date: h.date,
@@ -78,6 +111,28 @@ export default async function Today() {
         </div>
       </section>
 
+      <section className="panel" aria-label="This week">
+        <h3>This week</h3>
+        <div className="stats" style={{ marginBottom: 10 }}>
+          <Card title="Training time" unit="" value={null} note="" display={fmtHours(weekSeconds)} />
+          <Card title="Fitness change, 28 days" unit="" value={ramp28.change} note="3 to 5 a week is a steady build" display={ramp28.change === null ? undefined : signed(ramp28.change)} />
+        </div>
+        <Ribbon split={weekSplit} tall label />
+      </section>
+
+      {recent.length ? (
+        <section className="panel" aria-label="Recent peak performances">
+          <h3>Recent peak performances</h3>
+          {recent.slice(0, 6).map((m) => (
+            <div key={`${m.cat}-${m.id}`} className="row" style={{ gap: 8, marginBottom: 6 }}>
+              <span className={`medal m${m.rank}`}>{m.rank}</span>
+              <Link href={`/activity/${m.id}`}>{m.cat} in {m.text}</Link>
+              <span className="muted small">{m.win.toLowerCase()}, {fmtDayShort(m.date)}</span>
+            </div>
+          ))}
+        </section>
+      ) : null}
+
       <h2>Latest sessions</h2>
       <div className="panel table-wrap">
         <table>
@@ -101,12 +156,12 @@ export default async function Today() {
   );
 }
 
-function Card(p: { title: string; unit: string; value: number | null; note: string; warn?: boolean }) {
+function Card(p: { title: string; unit: string; value: number | null; note: string; warn?: boolean; display?: string }) {
   return (
     <div className={`stat${p.warn ? " warn" : ""}`}>
       <div className="k">{p.title}</div>
       <div className="v">
-        {p.value === null ? "–" : Math.round(Number(p.value) * 10) / 10}
+        {p.display ?? (p.value === null ? "–" : Math.round(Number(p.value) * 10) / 10)}
         {p.value !== null && p.unit ? <small>{p.unit}</small> : null}
       </div>
       <div className="small muted">{p.note}</div>

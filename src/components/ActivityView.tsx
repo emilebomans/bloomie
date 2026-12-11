@@ -44,9 +44,10 @@ export type ActivityData = {
   stream: Stream | null;
   saved: boolean;
   action: (formData: FormData) => void | Promise<void>;
+  medals?: { category: string; window: string; rank: 1 | 2 | 3 }[];
 };
 
-export function ActivityView({ a, laps, log, lactate, shoes, bands, stream, saved, action }: ActivityData) {
+export function ActivityView({ a, laps, log, lactate, shoes, bands, stream, saved, action, medals = [] }: ActivityData) {
   const split: Split = intensitySplit(laps, bands.lthr, bands.lt1);
   const fam = sportFamily(a.sport);
   const isRun = fam === "run";
@@ -74,6 +75,16 @@ export function ActivityView({ a, laps, log, lactate, shoes, bands, stream, save
           <p className="muted sub">
             {fmtDayLong(a.local_date)} at {time}, {sportLabel(a.sport)}
           </p>
+          {medals.length ? (
+            <div className="badges" aria-label="Peak performances in this workout">
+              {medals.map((m) => (
+                <Link key={m.category} href="/peaks" className="badge" style={{ textDecoration: "none" }}>
+                  <span className={`medal m${m.rank}`}>{m.rank}</span>
+                  {m.category}, {m.window.toLowerCase()}
+                </Link>
+              ))}
+            </div>
+          ) : null}
         </div>
       </div>
 

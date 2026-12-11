@@ -39,7 +39,9 @@ export async function saveWorkoutLog(formData: FormData) {
   if (error) throw new Error(`Could not save the log: ${error.message}`);
 
   // Lactate: one reading per lap, replaced as a set.
-  const readings: { activity_id: number; lap_index: number; mmol: number; pace_s_per_km: number | null; hr: number | null }[] = [];
+  const { data: act } = await db.from("activities").select("start_time").eq("id", id).maybeSingle();
+  const measuredAt = (act as { start_time: string } | null)?.start_time ?? new Date().toISOString();
+  const readings: { activity_id: number; lap_index: number; mmol: number; pace_s_per_km: number | null; hr: number | null; measured_at: string }[] = [];
   for (const [k, v] of formData.entries()) {
     const m = /^lactate_(\d+)$/.exec(k);
     const mmol = Number(String(v).replace(",", "."));
@@ -47,7 +49,7 @@ export async function saveWorkoutLog(formData: FormData) {
     const lap = Number(m[1]);
     const pace = Number(formData.get(`lap_pace_${lap}`));
     const hr = Number(formData.get(`lap_hr_${lap}`));
-    readings.push({ activity_id: id, lap_index: lap, mmol, pace_s_per_km: pace > 0 ? pace : null, hr: hr > 0 ? hr : null });
+    readings.push({ activity_id: id, lap_index: lap, mmol, pace_s_per_km: pace > 0 ? pace : null, hr: hr > 0 ? hr : null, measured_at: measuredAt });
   }
   const del = await db.from("lactate_readings").delete().eq("activity_id", id);
   if (del.error) throw new Error(`Could not save lactate: ${del.error.message}`);
