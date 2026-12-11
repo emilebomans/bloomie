@@ -4,7 +4,12 @@
 
 Code: `src/lib/coach/`, page `/coach`.
 
-- **Model:** Claude through the Anthropic Messages API (`claude-sonnet-5-5`, or `ANTHROPIC_MODEL`). Needs `ANTHROPIC_API_KEY` in Vercel.
+- **Models:** Gemini first, Groq as fallback, both through their free tiers and the OpenAI chat-completions format.
+  - Keys: `GEMINI_API_KEY` (aistudio.google.com) and `GROQ_API_KEY` (console.groq.com) in Vercel.
+  - Models: `gemini-3.8-flash` and `qwen/qwen3.8-27b` by default; change them with `GEMINI_MODEL`, `GROQ_MODEL`, and the order with `COACH_PROVIDERS`.
+  - Fallback: a rate limit or error on one provider moves the rest of the reply to the next, even mid-reply. Gemini-only fields (thought signatures) are stripped before Groq sees the conversation. Each reply records which provider answered.
+  - Privacy: on Gemini's free tier, Google may use what's sent (your health and training data) to improve its products.
+  - Tool results are cut to 24,000 characters to stay inside free-tier token limits.
 - **Reads, never writes.** Tools: `get_overview`, `get_plan`, `get_activities`, `get_health`, `get_insights`, `get_predictions`, `get_library`. They use your signed-in client, so row-level security applies.
 - **Proposes.** `propose_change` (swap, move, skip or add one session) saves nothing. It runs the guard and, if the change passes, puts an Accept / Decline card under the reply.
 - **Accept re-checks** the change against that moment's data, then writes it with the reason and keeps the original session, the same way the morning rules do.

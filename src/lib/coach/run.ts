@@ -1,10 +1,36 @@
-// One coach turn: Claude reads what it needs through the tools, may propose
-// changes, and answers. Calls the Anthropic Messages API directly.
+// One coach turn: the model reads what it needs through the tools, may propose
+// changes, and answers. Speaks the OpenAI chat-completions format, which both
+// Gemini (free tier) and Groq offer, and falls over from one to the next on a
+// rate limit or an error, even in the middle of a turn.
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { CoachTools, TOOLS, type Proposal } from "./tools.ts";
 
-export const COACH_MODEL = process.env.ANTHROPIC_MODEL || "claude-sonnet-5-5";
+export type Provider = { key: "gemini" | "groq"; label: string; url: string; model: string; apiKey: string; extra?: Record<string, unknown> };
+
+/** Providers with a key set, in order. COACH_PROVIDERS can reorder them, e.g. "groq,gemini". */
+export function providers(env: Record<string, string | undefined> = process.env): Provider[] {
+  const all: Record<string, Provider | null> = {
+    gemini: env.GEMINI_API_KEY
+      ? {
+          key: "gemini",
+          label: "Gemini",
+          url: "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions",
+          model: env.GEMINI_MODEL || "gemini-3.8-flash",
+          apiKey: env.GEMINI_API_KEY,
+          extra: { reasoning_effort: "low" },
+        }
+      : null,
+    groq: env.GROQ_API_KEY
+      ? { key: "groq", label: "Groq", url: "https://api.groq.com/openai/v1/chat/completions", model: env.GROQ_MODEL || "qwen/qwen3.8-27b", apiKey: env.GROQ_API_KEY }
+      : null,
+  };
+  const order = (env.COACH_PROVIDERS || "gemini,groq").split(",").map((s) => s.trim());
+  return order.map((k) => all[k] ?? null).filter((p): p is Provider => p !== null);
+}
+
 const MAX_ROUNDS = 8;
+/** Tool results are cut to this many characters, to stay inside free-tier token limits. */
+const MAX_TOOL_CHARS = 24000;
 
 export const SYSTEM = (today: string) => `You are Bloomie's coach for one runner, Emile, who trains with a Norwegian-style approach: lots of easy running under LT1, controlled threshold intervals just under LT2 (around 2 to 3 mmol), long easy runs and strength.
 
@@ -17,46 +43,89 @@ How you work:
 - Explain the why in plain language, briefly. When it helps, point to the Insights finding or the research behind it.
 - Be honest: if the data is thin (few runs, missing logs, wrist HR), say so. Don't flatter. Disagree when the data says so.
 - You're not a doctor. For pain that lasts, chest symptoms, fainting or illness, say to see one and keep training easy or off.
-- Keep replies short: a few sentences or a short list. Use the athlete's units (km, min/km, bpm). No tables.`;
+- Keep replies short: a few sentences or a short list. Use the athlete's units (km, min/km, bpm). No tables, no markdown headings.`;
 
-type Block = { type: "text"; text: string } | { type: "tool_use"; id: string; name: string; input: Record<string, unknown> } | { type: "tool_result"; tool_use_id: string; content: string; is_error?: boolean };
-export type Msg = { role: "user" | "assistant"; content: string | Block[] };
+type ToolCall = { id: string; type: "function"; function: { name: string; arguments: string }; [k: string]: unknown };
+type ChatMsg =
+  | { role: "system" | "user"; content: string }
+  | { role: "assistant"; content: string | null; tool_calls?: ToolCall[]; [k: string]: unknown }
+  | { role: "tool"; tool_call_id: string; content: string };
+export type Msg = { role: "user" | "assistant"; content: string };
 
-export type CoachReply = { text: string; proposals: Proposal[]; toolLog: { tool: string; input: unknown }[]; usage: { input: number; output: number } };
+export type CoachReply = {
+  text: string;
+  proposals: Proposal[];
+  toolLog: { tool: string; input: unknown }[];
+  usage: { input: number; output: number; provider: string; model: string; fallbacks: string[] };
+};
 
 export class CoachUnavailable extends Error {}
 
-export async function coachTurn(db: SupabaseClient, today: string, history: Msg[], userText: string): Promise<CoachReply> {
-  const key = process.env.ANTHROPIC_API_KEY;
-  if (!key) throw new CoachUnavailable("ANTHROPIC_API_KEY is not set in Vercel.");
+const OPENAI_TOOLS = TOOLS.map((t) => ({ type: "function", function: { name: t.name, description: t.description, parameters: t.input_schema } }));
+
+/** Groq rejects fields it doesn't know (such as Gemini's thought signatures), so non-Gemini providers get plain messages. */
+function forProvider(p: Provider, messages: ChatMsg[]): ChatMsg[] {
+  if (p.key === "gemini") return messages;
+  return messages.map((m) =>
+    m.role === "assistant"
+      ? { role: "assistant", content: m.content ?? "", ...(m.tool_calls?.length ? { tool_calls: m.tool_calls.map((c) => ({ id: c.id, type: "function" as const, function: { name: c.function.name, arguments: c.function.arguments } })) } : {}) }
+      : m,
+  );
+}
+
+type Completion = { choices: { message: { content: string | null; tool_calls?: ToolCall[]; [k: string]: unknown }; finish_reason: string }[]; usage?: { prompt_tokens?: number; completion_tokens?: number } };
+
+async function complete(list: Provider[], start: number, messages: ChatMsg[], fallbacks: string[]): Promise<{ body: Completion; index: number }> {
+  let lastError = "";
+  for (let i = start; i < list.length; i++) {
+    const p = list[i];
+    try {
+      const res = await fetch(p.url, {
+        method: "POST",
+        headers: { "content-type": "application/json", authorization: `Bearer ${p.apiKey}` },
+        body: JSON.stringify({ model: p.model, messages: forProvider(p, messages), tools: OPENAI_TOOLS, tool_choice: "auto", max_tokens: 1500, ...(p.extra ?? {}) }),
+      });
+      if (res.ok) return { body: (await res.json()) as Completion, index: i };
+      lastError = `${p.label} ${res.status}: ${(await res.text()).slice(0, 200)}`;
+      // Bad requests won't get better elsewhere unless it's a limit or an outage; fall over anyway, they share a format.
+    } catch (e) {
+      lastError = `${p.label}: ${e instanceof Error ? e.message : String(e)}`;
+    }
+    fallbacks.push(lastError);
+  }
+  throw new Error(`No coach provider answered. ${lastError}`);
+}
+
+export async function coachTurn(db: SupabaseClient, today: string, history: Msg[], userText: string, list: Provider[] = providers()): Promise<CoachReply> {
+  if (!list.length) throw new CoachUnavailable("No GEMINI_API_KEY or GROQ_API_KEY set in Vercel.");
   const tools = new CoachTools(db, today);
-  const messages: Msg[] = [...history, { role: "user", content: userText }];
-  const usage = { input: 0, output: 0 };
+  const messages: ChatMsg[] = [{ role: "system", content: SYSTEM(today) }, ...history.map((m) => ({ role: m.role, content: m.content }) as ChatMsg), { role: "user", content: userText }];
+  const usage = { input: 0, output: 0, provider: "", model: "", fallbacks: [] as string[] };
+  let current = 0;
   let text = "";
   for (let round = 0; round < MAX_ROUNDS; round++) {
-    const res = await fetch("https://api.anthropic.com/v1/messages", {
-      method: "POST",
-      headers: { "content-type": "application/json", "x-api-key": key, "anthropic-version": "2023-06-01" },
-      body: JSON.stringify({ model: COACH_MODEL, max_tokens: 1500, system: SYSTEM(today), tools: TOOLS, messages }),
-    });
-    if (!res.ok) throw new Error(`Anthropic API ${res.status}: ${(await res.text()).slice(0, 300)}`);
-    const body = (await res.json()) as { content: Block[]; stop_reason: string; usage?: { input_tokens: number; output_tokens: number } };
-    usage.input += body.usage?.input_tokens ?? 0;
-    usage.output += body.usage?.output_tokens ?? 0;
-    text = body.content.filter((b): b is { type: "text"; text: string } => b.type === "text").map((b) => b.text).join("\n").trim();
-    const uses = body.content.filter((b): b is Extract<Block, { type: "tool_use" }> => b.type === "tool_use");
-    if (body.stop_reason !== "tool_use" || !uses.length) break;
-    messages.push({ role: "assistant", content: body.content });
-    const results: Block[] = [];
-    for (const u of uses) {
+    const { body, index } = await complete(list, current, messages, usage.fallbacks);
+    current = index; // stay on the provider that answered
+    usage.provider = list[index].label;
+    usage.model = list[index].model;
+    usage.input += body.usage?.prompt_tokens ?? 0;
+    usage.output += body.usage?.completion_tokens ?? 0;
+    const msg = body.choices?.[0]?.message;
+    if (!msg) break;
+    text = (msg.content ?? "").trim();
+    const calls = msg.tool_calls ?? [];
+    if (!calls.length) break;
+    messages.push({ ...msg, role: "assistant", content: msg.content ?? null, tool_calls: calls });
+    for (const c of calls) {
+      let out: unknown;
       try {
-        const out = await tools.run(u.name, u.input ?? {});
-        results.push({ type: "tool_result", tool_use_id: u.id, content: JSON.stringify(out).slice(0, 60000) });
+        const args = c.function.arguments ? JSON.parse(c.function.arguments) : {};
+        out = await tools.run(c.function.name, args);
       } catch (e) {
-        results.push({ type: "tool_result", tool_use_id: u.id, content: e instanceof Error ? e.message : String(e), is_error: true });
+        out = { error: e instanceof Error ? e.message : String(e) };
       }
+      messages.push({ role: "tool", tool_call_id: c.id, content: JSON.stringify(out).slice(0, MAX_TOOL_CHARS) });
     }
-    messages.push({ role: "user", content: results });
     if (round === MAX_ROUNDS - 1) text ||= "I ran out of steps looking things up. Ask me again, a bit more specifically.";
   }
   return { text: text || "(No answer.)", proposals: tools.proposals, toolLog: tools.log, usage };

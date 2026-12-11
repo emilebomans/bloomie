@@ -76,38 +76,82 @@ test("double threshold days only as a morning and afternoon pair", () => {
   assert.match(same.problems.join(), /morning and afternoon double/);
 });
 
-test("the coach loop runs tools and returns the final text (API stubbed)", async () => {
-  const realFetch = globalThis.fetch;
-  const prev = process.env.ANTHROPIC_API_KEY;
-  process.env.ANTHROPIC_API_KEY = "test";
-  const calls: unknown[] = [];
-  globalThis.fetch = (async (_url: string, init: { body: string }) => {
-    const body = JSON.parse(init.body);
-    calls.push(body);
-    const content =
-      calls.length === 1
-        ? [{ type: "tool_use", id: "t1", name: "get_library", input: {} }]
-        : [{ type: "text", text: "Use thr_5x6 this week." }];
-    return new Response(JSON.stringify({ content, stop_reason: calls.length === 1 ? "tool_use" : "end_turn", usage: { input_tokens: 10, output_tokens: 5 } }), { status: 200 });
-  }) as typeof fetch;
+const P = (key: "gemini" | "groq") => ({ key, label: key === "gemini" ? "Gemini" : "Groq", url: `https://${key}.test/chat`, model: `${key}-model`, apiKey: "k" });
+const reply = (message: Record<string, unknown>, finish = "stop") => new Response(JSON.stringify({ choices: [{ message, finish_reason: finish }], usage: { prompt_tokens: 10, completion_tokens: 5 } }), { status: 200 });
+
+async function withFetch(fake: (url: string, body: Record<string, unknown>) => Response, fn: () => Promise<void>) {
+  const real = globalThis.fetch;
+  globalThis.fetch = (async (url: string, init: { body: string }) => fake(url, JSON.parse(init.body))) as typeof fetch;
   try {
-    const r = await coachTurn({} as never, TODAY, [], "Which threshold session?");
-    assert.equal(r.text, "Use thr_5x6 this week.");
-    assert.deepEqual(r.toolLog.map((t) => t.tool), ["get_library"]);
-    assert.equal(r.usage.input, 20);
-    const second = calls[1] as { messages: { role: string; content: { type: string; content?: string }[] }[] };
-    assert.equal(second.messages[2].content[0].type, "tool_result");
-    assert.match(second.messages[2].content[0].content as string, /thr_5x6/);
+    await fn();
   } finally {
-    globalThis.fetch = realFetch;
-    if (prev === undefined) delete process.env.ANTHROPIC_API_KEY;
-    else process.env.ANTHROPIC_API_KEY = prev;
+    globalThis.fetch = real;
   }
+}
+
+test("providers come from the keys that are set, Gemini first", async () => {
+  const { providers } = await import("./run.ts");
+  assert.deepEqual(providers({ GEMINI_API_KEY: "a", GROQ_API_KEY: "b" }).map((p) => p.key), ["gemini", "groq"]);
+  assert.deepEqual(providers({ GROQ_API_KEY: "b" }).map((p) => p.key), ["groq"]);
+  assert.deepEqual(providers({ GEMINI_API_KEY: "a", GROQ_API_KEY: "b", COACH_PROVIDERS: "groq,gemini" }).map((p) => p.key), ["groq", "gemini"]);
+  assert.equal(providers({ GEMINI_API_KEY: "a" })[0].model, "gemini-3.8-flash");
 });
 
-test("without an API key the coach says it isn't connected", async () => {
-  const prev = process.env.ANTHROPIC_API_KEY;
-  delete process.env.ANTHROPIC_API_KEY;
-  await assert.rejects(coachTurn({} as never, TODAY, [], "hi"), CoachUnavailable);
-  if (prev !== undefined) process.env.ANTHROPIC_API_KEY = prev;
+test("the coach loop runs tools and returns the final text (API stubbed)", async () => {
+  const bodies: Record<string, unknown>[] = [];
+  await withFetch(
+    (_url, body) => {
+      bodies.push(body);
+      return bodies.length === 1
+        ? reply({ content: null, tool_calls: [{ id: "t1", type: "function", function: { name: "get_library", arguments: "{}" } }], extra_content: { google: { thought_signature: "sig" } } }, "tool_calls")
+        : reply({ content: "Use thr_5x6 this week." });
+    },
+    async () => {
+      const r = await coachTurn({} as never, TODAY, [], "Which threshold session?", [P("gemini")]);
+      assert.equal(r.text, "Use thr_5x6 this week.");
+      assert.deepEqual(r.toolLog.map((t) => t.tool), ["get_library"]);
+      assert.equal(r.usage.input, 20);
+      assert.equal(r.usage.provider, "Gemini");
+      const msgs = bodies[1].messages as Record<string, unknown>[];
+      assert.equal(msgs[0].role, "system");
+      assert.deepEqual(msgs[2].extra_content, { google: { thought_signature: "sig" } }, "Gemini gets its thought signature back");
+      assert.equal(msgs[3].role, "tool");
+      assert.match(msgs[3].content as string, /thr_5x6/);
+      assert.equal((bodies[0].tools as unknown[]).length, 8);
+    },
+  );
+});
+
+test("a Gemini rate limit mid-turn falls over to Groq, with plain messages", async () => {
+  const seen: { url: string; body: Record<string, unknown> }[] = [];
+  await withFetch(
+    (url, body) => {
+      seen.push({ url, body });
+      if (seen.length === 1) return reply({ content: null, tool_calls: [{ id: "t1", type: "function", function: { name: "get_library", arguments: "{}" } }], extra_content: { google: { thought_signature: "sig" } } }, "tool_calls");
+      if (url.includes("gemini")) return new Response("quota", { status: 429 });
+      return reply({ content: "Done on Groq." });
+    },
+    async () => {
+      const r = await coachTurn({} as never, TODAY, [], "hi", [P("gemini"), P("groq")]);
+      assert.equal(r.text, "Done on Groq.");
+      assert.equal(r.usage.provider, "Groq");
+      assert.equal(r.usage.fallbacks.length, 1);
+      assert.match(r.usage.fallbacks[0], /Gemini 429/);
+      const groq = seen.find((x) => x.url.includes("groq")) as unknown as { body: { messages: Record<string, unknown>[] } };
+      assert.equal(groq.body.messages[2].extra_content, undefined, "no Gemini-only fields sent to Groq");
+    },
+  );
+});
+
+test("when every provider fails, the turn fails with the last error", async () => {
+  await withFetch(
+    () => new Response("down", { status: 503 }),
+    async () => {
+      await assert.rejects(coachTurn({} as never, TODAY, [], "hi", [P("gemini"), P("groq")]), /No coach provider answered\. Groq 503/);
+    },
+  );
+});
+
+test("without any key the coach says it isn't connected", async () => {
+  await assert.rejects(coachTurn({} as never, TODAY, [], "hi", []), CoachUnavailable);
 });

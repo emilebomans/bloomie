@@ -4,11 +4,12 @@ import Link from "next/link";
 import { createClient } from "@/lib/supabase/server.ts";
 import type { Proposal } from "@/lib/coach/tools.ts";
 import { clearChat, decide, sendMessage } from "./actions.ts";
+import { providers } from "@/lib/coach/run.ts";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
-type Row = { id: number; created_at: string; role: "user" | "assistant"; content: string; proposed_change: { proposals?: Proposal[] } | null; tool_calls: { tool: string; input: unknown }[] };
+type Row = { id: number; created_at: string; role: "user" | "assistant"; content: string; proposed_change: { proposals?: Proposal[] } | null; tool_calls: { tool: string; input: unknown }[]; usage: { provider?: string; model?: string; fallbacks?: string[] } | null };
 
 const SUGGESTIONS = [
   "How should I train this week, given how I've slept and recovered?",
@@ -44,9 +45,10 @@ function Prose({ text }: { text: string }) {
 
 export default async function CoachPage() {
   const db = await createClient();
-  const { data } = await db.from("chat_messages").select("id, created_at, role, content, proposed_change, tool_calls").order("created_at", { ascending: false }).limit(60);
+  const { data } = await db.from("chat_messages").select("id, created_at, role, content, proposed_change, tool_calls, usage").order("created_at", { ascending: false }).limit(60);
   const rows = ((data ?? []) as Row[]).reverse();
-  const connected = Boolean(process.env.ANTHROPIC_API_KEY);
+  const list = providers();
+  const connected = list.length > 0;
 
   return (
     <main className="narrow">
@@ -63,7 +65,7 @@ export default async function CoachPage() {
       </div>
       {!connected ? (
         <p className="notice warn" role="status">
-          Not connected yet. Add <code>ANTHROPIC_API_KEY</code> (from console.anthropic.com) in Vercel under Settings → Environment Variables, then redeploy.
+          Not connected yet. Add <code>GEMINI_API_KEY</code> (free, from aistudio.google.com) and <code>GROQ_API_KEY</code> (free, from console.groq.com, used when Gemini hits its limit) in Vercel under Settings → Environment Variables, then redeploy.
         </p>
       ) : null}
 
@@ -75,7 +77,10 @@ export default async function CoachPage() {
             <div className="body"><Prose text={m.content} /></div>
             {m.role === "assistant" && m.tool_calls?.length ? (
               <details className="small muted">
-                <summary>Looked at {[...new Set(m.tool_calls.map((t) => TOOL_LABEL[t.tool] ?? t.tool))].join(", ")}</summary>
+                <summary>
+                  Looked at {[...new Set(m.tool_calls.map((t) => TOOL_LABEL[t.tool] ?? t.tool))].join(", ")}
+                  {m.usage?.provider ? ` · ${m.usage.provider} (${m.usage.model})${m.usage.fallbacks?.length ? ", after a fallback" : ""}` : ""}
+                </summary>
                 <ul className="plain">{m.tool_calls.map((t, j) => <li key={j}><code>{t.tool}</code> {JSON.stringify(t.input)}</li>)}</ul>
               </details>
             ) : null}
@@ -117,7 +122,10 @@ export default async function CoachPage() {
         <label htmlFor="msg" className="sr-only">Message</label>
         <textarea id="msg" name="message" rows={3} placeholder="Ask the coach…" required disabled={!connected} />
         <div className="row" style={{ justifyContent: "space-between" }}>
-          <span className="small muted">Replies take 10 to 30 seconds while it reads your data. Not medical advice.</span>
+          <span className="small muted">
+            {connected ? `${list.map((p) => p.label).join(", then ")}. ` : ""}Replies take 10 to 30 seconds while it reads your data. Not medical advice.
+            {list.some((p) => p.key === "gemini") ? " On Gemini's free tier, Google may use what's sent to improve its products." : ""}
+          </span>
           <button type="submit" disabled={!connected}>Send</button>
         </div>
       </form>
