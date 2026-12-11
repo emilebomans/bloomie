@@ -5,7 +5,7 @@ import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server.ts";
 import { syncRecent } from "@/lib/sync-recent.ts";
 import { readinessFor, type HealthDay } from "@/lib/metrics/readiness.ts";
-import { addDays, todayIso } from "@/lib/metrics/dates.ts";
+import { addDays, daysBetween, todayIso } from "@/lib/metrics/dates.ts";
 import { TIME_ZONE } from "@/lib/env.ts";
 import { DISTANCE_PEAKS, DURATION_PEAKS, PEAK_WINDOWS, rampRates, top3, type LoadRow as AnalyticsLoad } from "@/lib/analytics.ts";
 import { loadEfforts } from "@/lib/data/peaks.ts";
@@ -13,6 +13,9 @@ import { hrBands, latestZones } from "@/lib/data/zones.ts";
 import { intensitySplit, addSplit } from "@/lib/intensity.ts";
 import { fmtDayShort, fmtDuration, fmtHours, mondayOf } from "@/lib/format.ts";
 import { Ribbon } from "@/components/Ribbon.tsx";
+import { loadExperiments, loadInsightContext, loadResponses } from "@/lib/data/insights.ts";
+import { dailyLine, evaluate } from "@/lib/insights/engine.ts";
+import { SEVERITY } from "@/components/insights/InsightCard.tsx";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60; // room for the "Sync now" action
@@ -75,6 +78,12 @@ export default async function Today() {
     sleepH: num(h.sleep_h),
   }));
   const r = readinessFor(today, history);
+
+  // Insights: at most one line, only when something is urgent or new today.
+  const [ictx, responses, experiments] = await Promise.all([loadInsightContext(supabase, today), loadResponses(supabase), loadExperiments(supabase)]);
+  const line = dailyLine(evaluate(ictx, responses));
+  const isSunday = new Date(`${today}T00:00:00Z`).getUTCDay() === 0;
+  const running = experiments.find((e) => e.status === "running" && e.start_date <= today);
   const l = (load.data?.[0] ?? null) as LoadRow | null;
   const sync = lastSync.data?.[0] as { finished_at: string | null; ok: boolean | null } | undefined;
 
@@ -91,6 +100,23 @@ export default async function Today() {
           <button type="submit">Sync now</button>
         </form>
       </div>
+
+      {line ? (
+        <section className={`insight sev${line.severity}`} aria-label="Insight" style={{ marginBottom: 16 }}>
+          <div className="today-insight">
+            <strong>{SEVERITY[line.severity]}: {line.title}</strong>
+            <Link href={`/insights#${line.key.replace(".", "-")}`} className="small">See why</Link>
+          </div>
+          <p className="small" style={{ margin: "4px 0 0" }}>{line.chosenAction}</p>
+        </section>
+      ) : null}
+      {isSunday || running ? (
+        <p className="small" style={{ marginTop: 0 }}>
+          {isSunday ? <Link href="/insights?view=week">Your weekly review is ready</Link> : null}
+          {isSunday && running ? " · " : null}
+          {running ? <Link href="/insights?view=experiments">Experiment: {running.title}, day {Math.min(daysBetween(running.start_date, today) + 1, daysBetween(running.start_date, running.end_date) + 1)}</Link> : null}
+        </p>
+      ) : null}
 
       <section className="panel" aria-label="Readiness">
         <h3>Recovery</h3>

@@ -273,3 +273,54 @@ th { color: var(--muted); font-weight: 500; }
 .medal.m3 { background: #d39a6a; }
 .badges { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
 .badge { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; padding: 3px 8px 3px 3px; border-radius: 999px; background: var(--sunk); }
+
+/* Insights */
+.insights { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 520px), 1fr)); gap: 16px; align-items: start; }
+.insight { background: var(--panel); border: 1px solid var(--line); border-left: 4px solid var(--line); border-radius: var(--r-md); padding: 14px 16px 16px; scroll-margin-top: 70px; }
+.insight.sev3 { border-left-color: var(--hard); }
+.insight.sev2 { border-left-color: var(--threshold); }
+.insight.sev1 { border-left-color: var(--ref); }
+.insight h3 { font-size: 19px; margin: 4px 0 8px; }
+.insight p { margin-bottom: 8px; }
+.insight-meta { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; font-size: 13px; color: var(--muted); }
+.sev-tag { font-weight: 700; font-size: 12px; padding: 1px 7px; border-radius: 999px; color: #1b1b1b; }
+.sev-tag.sev3 { background: var(--hard); color: #fff; }
+.sev-tag.sev2 { background: var(--threshold); }
+.sev-tag.sev1 { background: var(--sunk); color: var(--ink); }
+.new-tag { font-weight: 650; color: var(--focus); }
+.insight-body { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; }
+.mini svg { width: 100%; height: auto; display: block; max-height: 110px; }
+.mini text { font-family: var(--font); font-size: 11px; fill: var(--muted); }
+.action { background: var(--sunk); border-radius: var(--r-sm); padding: 8px 12px; margin: 10px 0; }
+.action .k { font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); }
+.action p { margin: 2px 0 0; }
+.outcome { font-size: 14px; padding-left: 10px; border-left: 3px solid var(--line); }
+.outcome.better { border-left-color: var(--easy); }
+.outcome.worse { border-left-color: var(--hard); }
+.respond { display: grid; gap: 8px; margin-top: 10px; }
+.respond fieldset, fieldset.chips { border: 0; padding: 0; margin: 0; }
+.chips { display: flex; gap: 6px; flex-wrap: wrap; }
+.chips label { margin: 0; }
+.chips input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.chips span { display: inline-block; padding: 4px 10px; border: 1px solid var(--line); border-radius: 999px; font-size: 13px; color: var(--ink); cursor: pointer; }
+.chips input:checked + span { background: var(--brand); color: var(--brand-ink); border-color: var(--brand); }
+.chips input:focus-visible + span { outline: 2px solid var(--focus); outline-offset: 2px; }
+.respond button { padding: 6px 12px; font-size: 14px; }
+.areas { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 8px; margin-bottom: 8px; }
+.area { display: flex; gap: 8px; align-items: flex-start; text-decoration: none; background: var(--panel); border: 1px solid var(--line); border-radius: var(--r-sm); padding: 8px 10px; }
+.area > span { display: grid; line-height: 1.3; }
+.area strong { font-size: 14px; font-weight: 650; }
+.area i, .dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; background: var(--other); flex: none; }
+.area i { margin-top: 5px; }
+.dot { margin-right: 6px; }
+.area.gap i, .dot.gap { background: var(--threshold); }
+.area.ok i, .dot.ok { background: var(--easy); }
+.plain { margin: 0; padding-left: 18px; }
+.plain li { margin-bottom: 4px; }
+.split-even { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 16px; margin-top: 24px; }
+.split-even .panel + .panel { margin-top: 0; }
+td.better { color: var(--easy); }
+td.worse { color: var(--hard); }
+tr.group td { background: var(--sunk); white-space: normal; }
+.gapbar { display: inline-block; min-width: 56px; text-align: right; background: linear-gradient(to right, color-mix(in srgb, var(--threshold) 45%, transparent) var(--w), transparent var(--w)); border-radius: 3px; padding: 0 6px; }
+.today-insight { display: flex; gap: 12px; align-items: baseline; justify-content: space-between; flex-wrap: wrap; }
