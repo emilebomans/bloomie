@@ -1,0 +1,61 @@
+"use server";
+import { revalidatePath } from "next/cache";
+import { redirect } from "next/navigation";
+import { createClient } from "@/lib/supabase/server.ts";
+
+const intOrNull = (v: FormDataEntryValue | null, lo: number, hi: number) => {
+  const n = Number(v);
+  return v !== null && v !== "" && Number.isInteger(n) && n >= lo && n <= hi ? n : null;
+};
+const textOrNull = (v: FormDataEntryValue | null) => {
+  const s = String(v ?? "").trim();
+  return s ? s.slice(0, 4000) : null;
+};
+
+export async function saveWorkoutLog(formData: FormData) {
+  const id = Number(formData.get("activity_id"));
+  if (!Number.isInteger(id)) throw new Error("Missing activity");
+  const db = await createClient();
+
+  const tags = String(formData.get("tags") ?? "")
+    .split(",")
+    .map((t) => t.trim())
+    .filter(Boolean)
+    .slice(0, 20);
+  const shoe = formData.get("shoe_id");
+  const { error } = await db.from("workout_logs").upsert(
+    {
+      activity_id: id,
+      feel: intOrNull(formData.get("feel"), 1, 5),
+      rpe: intOrNull(formData.get("rpe"), 1, 10),
+      comments: textOrNull(formData.get("comments")),
+      private_notes: textOrNull(formData.get("private_notes")),
+      tags,
+      shoe_id: shoe ? Number(shoe) : null,
+      updated_at: new Date().toISOString(),
+    },
+    { onConflict: "activity_id" },
+  );
+  if (error) throw new Error(`Could not save the log: ${error.message}`);
+
+  // Lactate: one reading per lap, replaced as a set.
+  const readings: { activity_id: number; lap_index: number; mmol: number; pace_s_per_km: number | null; hr: number | null }[] = [];
+  for (const [k, v] of formData.entries()) {
+    const m = /^lactate_(\d+)$/.exec(k);
+    const mmol = Number(String(v).replace(",", "."));
+    if (!m || !String(v).trim() || !(mmol > 0 && mmol < 30)) continue;
+    const lap = Number(m[1]);
+    const pace = Number(formData.get(`lap_pace_${lap}`));
+    const hr = Number(formData.get(`lap_hr_${lap}`));
+    readings.push({ activity_id: id, lap_index: lap, mmol, pace_s_per_km: pace > 0 ? pace : null, hr: hr > 0 ? hr : null });
+  }
+  const del = await db.from("lactate_readings").delete().eq("activity_id", id);
+  if (del.error) throw new Error(`Could not save lactate: ${del.error.message}`);
+  if (readings.length) {
+    const ins = await db.from("lactate_readings").insert(readings);
+    if (ins.error) throw new Error(`Could not save lactate: ${ins.error.message}`);
+  }
+
+  revalidatePath(`/activity/${id}`);
+  redirect(`/activity/${id}?saved=1`);
+}

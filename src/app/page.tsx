@@ -1,5 +1,6 @@
 // Today: readiness, fitness/fatigue/form and the latest sessions.
 // The plan card arrives in sprint 3, the charts in sprint 2.
+import Link from "next/link";
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server.ts";
 import { syncRecent } from "@/lib/sync-recent.ts";
@@ -45,56 +46,70 @@ export default async function Today() {
   const sync = lastSync.data?.[0] as { finished_at: string | null; ok: boolean | null } | undefined;
 
   return (
-    <main>
-      <header>
-        <h1>Today</h1>
+    <main className="narrow">
+      <div className="page-head">
+        <div>
+          <h1>Today</h1>
+          <p className="muted sub small">
+            {sync?.finished_at ? `Last sync ${new Date(sync.finished_at).toLocaleString("en-GB", { timeZone: TIME_ZONE })}${sync.ok ? "" : " (failed)"}` : "Not synced yet"}
+          </p>
+        </div>
         <form action={syncNow}>
           <button type="submit">Sync now</button>
         </form>
-      </header>
-      <p className="muted">
-        {sync?.finished_at ? `Last sync ${new Date(sync.finished_at).toLocaleString("en-GB", { timeZone: TIME_ZONE })}${sync.ok ? "" : " (failed)"}` : "Not synced yet"}
-      </p>
+      </div>
 
-      <section className="cards">
-        <Card title="HRV" unit="ms" value={r.hrv.value} note={r.hrv.bandLow !== null ? `normal ${r.hrv.bandLow} to ${r.hrv.bandHigh}` : "needs 14 nights"} warn={r.hrv.status === "below"} />
-        <Card title="Resting HR" unit="bpm" value={r.restingHr.value} note={r.restingHr.delta !== null ? `${signed(r.restingHr.delta)} vs 30-day` : ""} warn={r.flags.includes("rhr_elevated")} />
-        <Card title="Sleep" unit="h" value={r.sleepH} note="" warn={r.flags.includes("short_sleep")} />
-        <Card title="Fitness (CTL)" unit="" value={l?.ctl ?? null} note={l?.ramp7 != null ? `${signed(Number(l.ramp7))} this week` : ""} />
-        <Card title="Fatigue (ATL)" unit="" value={l?.atl ?? null} note="" />
-        <Card title="Form (TSB)" unit="" value={l?.tsb ?? null} note="" warn={l !== null && Number(l.tsb) < -30} />
+      <section className="panel" aria-label="Readiness">
+        <h3>Recovery</h3>
+        <div className="stats">
+          <Card title="HRV" unit="ms" value={r.hrv.value} note={r.hrv.bandLow !== null ? `normal ${r.hrv.bandLow} to ${r.hrv.bandHigh}` : "needs 14 nights"} warn={r.hrv.status === "below"} />
+          <Card title="Resting HR" unit="bpm" value={r.restingHr.value} note={r.restingHr.delta !== null ? `${signed(r.restingHr.delta)} vs 30-day` : ""} warn={r.flags.includes("rhr_elevated")} />
+          <Card title="Sleep" unit="h" value={r.sleepH} note="" warn={r.flags.includes("short_sleep")} />
+        </div>
+        <p className="small" style={{ marginTop: 12, marginBottom: 0 }}><Link href={`/metrics/${today}`}>Log how you feel today</Link></p>
+      </section>
+
+      <section className="panel" aria-label="Training load">
+        <h3>Training load</h3>
+        <div className="stats">
+          <Card title="Fitness (CTL)" unit="" value={l?.ctl ?? null} note={l?.ramp7 != null ? `${signed(Number(l.ramp7))} this week` : ""} />
+          <Card title="Fatigue (ATL)" unit="" value={l?.atl ?? null} note="" />
+          <Card title="Form (TSB)" unit="" value={l?.tsb ?? null} note="" warn={l !== null && Number(l.tsb) < -30} />
+        </div>
       </section>
 
       <h2>Latest sessions</h2>
-      <table>
-        <thead>
-          <tr><th>Date</th><th>Session</th><th>Time</th><th>Distance</th><th>TSS</th></tr>
-        </thead>
-        <tbody>
-          {((activities.data ?? []) as ActivityRow[]).map((a) => (
-            <tr key={a.id}>
-              <td>{a.local_date}</td>
-              <td>{a.name ?? a.sport}</td>
-              <td>{a.duration_s ? `${Math.round(Number(a.duration_s) / 60)} min` : ""}</td>
-              <td>{a.distance_m ? `${(Number(a.distance_m) / 1000).toFixed(1)} km` : ""}</td>
-              <td>{a.tss ?? ""}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
+      <div className="panel table-wrap">
+        <table>
+          <thead>
+            <tr><th>Session</th><th>Date</th><th>Time</th><th>Distance</th><th>TSS</th></tr>
+          </thead>
+          <tbody>
+            {((activities.data ?? []) as ActivityRow[]).map((a) => (
+              <tr key={a.id}>
+                <td><Link href={`/activity/${a.id}`}>{a.name ?? a.sport}</Link></td>
+                <td>{a.local_date.slice(5)}</td>
+                <td>{a.duration_s ? `${Math.round(Number(a.duration_s) / 60)} min` : ""}</td>
+                <td>{a.distance_m ? `${(Number(a.distance_m) / 1000).toFixed(1)} km` : ""}</td>
+                <td>{a.tss !== null ? Math.round(Number(a.tss)) : ""}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
     </main>
   );
 }
 
 function Card(p: { title: string; unit: string; value: number | null; note: string; warn?: boolean }) {
   return (
-    <div className={`card${p.warn ? " warn" : ""}`}>
-      <div className="label">{p.title}</div>
-      <div className="value">
+    <div className={`stat${p.warn ? " warn" : ""}`}>
+      <div className="k">{p.title}</div>
+      <div className="v">
         {p.value === null ? "–" : Math.round(Number(p.value) * 10) / 10}
-        {p.value !== null && p.unit ? <small> {p.unit}</small> : null}
+        {p.value !== null && p.unit ? <small>{p.unit}</small> : null}
       </div>
-      <div className="note">{p.note}</div>
+      <div className="small muted">{p.note}</div>
     </div>
   );
 }

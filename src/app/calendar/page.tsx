@@ -1,0 +1,47 @@
+// Month calendar: workouts, daily metrics and a weekly summary column.
+import { createClient } from "@/lib/supabase/server.ts";
+import { addDays, todayIso } from "@/lib/metrics/dates.ts";
+import { TIME_ZONE } from "@/lib/env.ts";
+import { mondayOf } from "@/lib/format.ts";
+import { hrBands, latestZones } from "@/lib/data/zones.ts";
+import { CalendarView, type Act, type Health, type Lap, type Load } from "@/components/CalendarView.tsx";
+
+export const dynamic = "force-dynamic";
+
+export default async function CalendarPage({ searchParams }: { searchParams: Promise<{ m?: string }> }) {
+  const { m } = await searchParams;
+  const today = todayIso(TIME_ZONE);
+  const monthStart = /^\d{4}-\d{2}$/.test(m ?? "") ? `${m}-01` : `${today.slice(0, 7)}-01`;
+  const monthEnd = addDays(`${addDays(monthStart, 32).slice(0, 7)}-01`, -1);
+  const gridStart = mondayOf(monthStart);
+  const gridEnd = addDays(mondayOf(monthEnd), 6);
+
+  const db = await createClient();
+  const [acts, health, load, zones] = await Promise.all([
+    db
+      .from("activities")
+      .select("id, local_date, start_time, name, sport, duration_s, distance_m, tss, elevation_gain_m, power:raw->>avgPower")
+      .gte("local_date", gridStart)
+      .lte("local_date", gridEnd)
+      .order("start_time"),
+    db.from("daily_health").select("date, hrv_ms, resting_hr, sleep_h").gte("date", gridStart).lte("date", gridEnd),
+    db.from("daily_load").select("date, ctl, atl, tsb").gte("date", gridStart).lte("date", gridEnd),
+    latestZones(db),
+  ]);
+  const activities = (acts.data ?? []) as Act[];
+  const lapsRes = activities.length
+    ? await db.from("laps").select("activity_id, duration_s, avg_hr").in("activity_id", activities.map((a) => a.id))
+    : { data: [] };
+
+  return (
+    <CalendarView
+      monthStart={monthStart}
+      today={today}
+      activities={activities}
+      laps={(lapsRes.data ?? []) as Lap[]}
+      health={(health.data ?? []) as Health[]}
+      load={(load.data ?? []) as Load[]}
+      bands={hrBands(zones)}
+    />
+  );
+}

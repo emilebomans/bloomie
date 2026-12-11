@@ -1,0 +1,185 @@
+import Link from "next/link";
+import { addDays } from "@/lib/metrics/dates.ts";
+import { fmtDuration, fmtHours, fmtKm, fmtMonth, mondayOf, num } from "@/lib/format.ts";
+import { FAMILY_LABEL, sportFamily, type SportFamily } from "@/lib/sports.ts";
+import { addSplit, intensitySplit, type Split } from "@/lib/intensity.ts";
+import { Ribbon } from "@/components/Ribbon.tsx";
+
+export type Act = {
+  id: number;
+  local_date: string;
+  start_time: string;
+  name: string | null;
+  sport: string;
+  duration_s: number | null;
+  distance_m: number | null;
+  tss: number | null;
+  elevation_gain_m: number | null;
+  power: string | null;
+};
+export type Health = { date: string; hrv_ms: number | null; resting_hr: number | null; sleep_h: number | null };
+export type Load = { date: string; ctl: number; atl: number; tsb: number };
+export type Lap = { activity_id: number; duration_s: number | null; avg_hr: number | null };
+
+const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+
+export type CalendarData = {
+  monthStart: string;
+  today: string;
+  activities: Act[];
+  laps: Lap[];
+  health: Health[];
+  load: Load[];
+  bands: { lthr: number; lt1: number };
+};
+
+export function CalendarView({ monthStart, today, activities, laps, health, load, bands }: CalendarData) {
+  const nextMonth = addDays(monthStart, 32).slice(0, 7);
+  const prevMonth = addDays(monthStart, -1).slice(0, 7);
+  const monthEnd = addDays(`${nextMonth}-01`, -1);
+  const gridStart = mondayOf(monthStart);
+  const gridEnd = addDays(mondayOf(monthEnd), 6);
+  const splitOf = new Map<number, Split>();
+  for (const a of activities) {
+    splitOf.set(a.id, intensitySplit(laps.filter((l) => l.activity_id === a.id), bands.lthr, bands.lt1));
+  }
+  const healthBy = new Map(health.map((h) => [h.date, h]));
+  const loadBy = new Map(load.map((l) => [l.date, l]));
+  const weeks: string[][] = [];
+  for (let d = gridStart; d <= gridEnd; d = addDays(d, 7)) weeks.push(Array.from({ length: 7 }, (_, i) => addDays(d, i)));
+
+  return (
+    <main>
+      <div className="page-head">
+        <div>
+          <h1>{fmtMonth(monthStart)}</h1>
+        </div>
+        <div className="row">
+          <Link className="button quiet" href={`/calendar?m=${prevMonth}`} aria-label="Previous month">Previous</Link>
+          <Link className="button quiet" href="/calendar">This month</Link>
+          <Link className="button quiet" href={`/calendar?m=${nextMonth}`} aria-label="Next month">Next</Link>
+        </div>
+      </div>
+      <div className="legend" style={{ marginBottom: 12 }}>
+        <span><i style={{ background: "var(--easy)" }} />Easy, under {bands.lt1} bpm</span>
+        <span><i style={{ background: "var(--threshold)" }} />Threshold, {bands.lt1} to {bands.lthr} bpm</span>
+        <span><i style={{ background: "var(--hard)" }} />Hard, over {bands.lthr} bpm</span>
+      </div>
+
+      <div className="cal">
+        {WEEKDAYS.map((d) => (
+          <div key={d} className="cal-head">{d}</div>
+        ))}
+        <div className="cal-head">Week</div>
+
+        {weeks.map((days) => {
+          const weekActs = activities.filter((a) => a.local_date >= days[0] && a.local_date <= days[6]);
+          return (
+            <div className="week" key={days[0]}>
+              {days.map((d) => {
+                const dayActs = weekActs.filter((a) => a.local_date === d);
+                const h = healthBy.get(d);
+                const inMonth = d >= monthStart && d <= monthEnd;
+                const cls = ["day", inMonth ? "" : "out", d === today ? "today" : "", dayActs.length ? "" : "empty"].filter(Boolean).join(" ");
+                return (
+                  <div className={cls} key={d}>
+                    <Link href={`/metrics/${d}`} className="day-date" aria-label={`Metrics for ${d}`}>
+                      <strong>{Number(d.slice(8))}</strong>
+                      <span className="mobile-only">{WEEKDAYS[days.indexOf(d)]}</span>
+                    </Link>
+                    <div className="day-body">
+                      {h && (h.sleep_h || h.hrv_ms || h.resting_hr) ? (
+                        <Link href={`/metrics/${d}`} className="day-metrics">
+                          {[h.sleep_h ? `Sleep ${Number(h.sleep_h).toFixed(1)} h` : "", h.hrv_ms ? `HRV ${Math.round(Number(h.hrv_ms))}` : "", h.resting_hr ? `RHR ${Math.round(Number(h.resting_hr))}` : ""]
+                            .filter(Boolean)
+                            .join(", ")}
+                        </Link>
+                      ) : null}
+                      {dayActs.map((a) => (
+                        <WorkoutCard key={a.id} a={a} split={splitOf.get(a.id)!} />
+                      ))}
+                    </div>
+                  </div>
+                );
+              })}
+              <WeekSummary acts={weekActs} splits={weekActs.map((a) => splitOf.get(a.id)!)} load={lastLoad(loadBy, days, today)} />
+            </div>
+          );
+        })}
+      </div>
+    </main>
+  );
+}
+
+function WorkoutCard({ a, split }: { a: Act; split: Split }) {
+  const fam = sportFamily(a.sport);
+  return (
+    <Link href={`/activity/${a.id}`} className={`wk ${fam}`}>
+      <div className="t">{a.name ?? FAMILY_LABEL[fam]}</div>
+      <div className="m">
+        {[fmtDuration(num(a.duration_s)), fmtKm(num(a.distance_m)), a.tss !== null ? `${Math.round(Number(a.tss))} TSS` : ""].filter(Boolean).join(", ")}
+      </div>
+      <Ribbon split={split} />
+    </Link>
+  );
+}
+
+function WeekSummary({ acts, splits, load }: { acts: Act[]; splits: Split[]; load: Load | null }) {
+  const totals = { dur: 0, dist: 0, tss: 0, elev: 0, kj: 0 };
+  const byFam = new Map<SportFamily, number>();
+  for (const a of acts) {
+    const d = Number(a.duration_s ?? 0);
+    totals.dur += d;
+    totals.dist += Number(a.distance_m ?? 0);
+    totals.tss += Number(a.tss ?? 0);
+    totals.elev += Number(a.elevation_gain_m ?? 0);
+    if (a.power) totals.kj += (Number(a.power) * Number(a.duration_s ?? 0)) / 1000;
+    const f = sportFamily(a.sport);
+    byFam.set(f, (byFam.get(f) ?? 0) + d);
+  }
+  const split = splits.reduce(addSplit, { easy: 0, threshold: 0, hard: 0 });
+  const maxFam = Math.max(1, ...byFam.values());
+  return (
+    <aside className="week-sum" aria-label="Week summary">
+      {load ? (
+        <div className="pmc">
+          <span>Fitness<strong>{Math.round(Number(load.ctl))}</strong></span>
+          <span>Fatigue<strong>{Math.round(Number(load.atl))}</strong></span>
+          <span>Form<strong>{Math.round(Number(load.tsb))}</strong></span>
+        </div>
+      ) : null}
+      {acts.length ? (
+        <>
+          <div className="big" style={{ marginTop: 10 }}>{fmtHours(totals.dur)}</div>
+          <Ribbon split={split} />
+          <div className="bars">
+            {[...byFam.entries()].map(([f, s]) => (
+              <div key={f}>
+                <span>{FAMILY_LABEL[f]}</span>
+                <b style={{ width: `${(s / maxFam) * 100}%`, background: `var(--${f})` }} />
+                <span style={{ textAlign: "right" }}>{fmtHours(s)}</span>
+              </div>
+            ))}
+          </div>
+          <dl>
+            {totals.dist > 0 ? (<><dt>Distance</dt><dd>{fmtKm(totals.dist)}</dd></>) : null}
+            <dt>TSS</dt><dd>{Math.round(totals.tss)}</dd>
+            {totals.elev > 0 ? (<><dt>Climb</dt><dd>{Math.round(totals.elev)} m</dd></>) : null}
+            {totals.kj > 0 ? (<><dt>Work</dt><dd>{Math.round(totals.kj)} kJ</dd></>) : null}
+          </dl>
+        </>
+      ) : (
+        <p className="muted small" style={{ marginTop: 8 }}>No training</p>
+      )}
+    </aside>
+  );
+}
+
+function lastLoad(loadBy: Map<string, Load>, days: string[], today: string): Load | null {
+  for (let i = 6; i >= 0; i--) {
+    if (days[i] > today) continue;
+    const l = loadBy.get(days[i]);
+    if (l) return l;
+  }
+  return null;
+}

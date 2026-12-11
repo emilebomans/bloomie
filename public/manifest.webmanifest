@@ -4,8 +4,8 @@
   "description": "Training dashboard and auto-coach",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#0f1412",
-  "theme_color": "#0f1412",
+  "background_color": "#eef1f0",
+  "theme_color": "#1d4a3c",
   "icons": [
     { "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }
   ]

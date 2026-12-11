@@ -18,6 +18,7 @@
     "thresholds": "node --env-file=.env.local scripts/thresholds.ts"
   },
   "dependencies": {
+    "@fontsource-variable/archivo": "^5.3.1",
     "@garmin/fitsdk": "^21.158.0",
     "@supabase/ssr": "^0.6.1",
     "@supabase/supabase-js": "^2.49.0",
