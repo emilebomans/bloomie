@@ -101,8 +101,9 @@ export function mapDailySummaries(json: unknown): HealthRow[] {
     if (!date) return [];
     return [{
       date,
-      resting_hr: num(r.restingHeartRate) ?? num(r.restingHeartRateValue),
-      stress_avg: num(r.averageStressLevel),
+      // Personal API nests these: heartRate.restingValue, stress.avgLevel.
+      resting_hr: num(obj(r.heartRate).restingValue) ?? num(r.restingHeartRate) ?? num(r.restingHeartRateValue),
+      stress_avg: num(obj(r.stress).avgLevel) ?? num(r.averageStressLevel),
       raw: { summary: r },
     }];
   });
@@ -141,6 +142,10 @@ function isObject(v: unknown): v is Json {
 function num(v: unknown): number | null {
   const n = typeof v === "string" ? Number(v) : v;
   return typeof n === "number" && Number.isFinite(n) ? n : null;
+}
+
+function obj(v: unknown): Record<string, unknown> {
+  return v !== null && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : {};
 }
 
 function str(v: unknown): string | null {

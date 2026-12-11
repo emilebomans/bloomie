@@ -49,3 +49,11 @@ test("merges HRV, sleep and summaries by date", () => {
 test("timestamps with an offset are respected", () => {
   assert.equal(toIsoUtc("2026-12-10T07:30:00+01:00"), "2026-12-10T06:30:00.000Z");
 });
+
+test("reads the personal API's nested resting HR and stress", () => {
+  const [row] = mapDailySummaries([
+    { calendarDate: "2026-12-11", heartRate: { maxValue: 106, minValue: 56, restingValue: 58 }, stress: { avgLevel: 27 } },
+  ]);
+  assert.equal(row.resting_hr, 58);
+  assert.equal(row.stress_avg, 27);
+});
