@@ -5,6 +5,8 @@ import { TIME_ZONE } from "@/lib/env.ts";
 import { mondayOf } from "@/lib/format.ts";
 import { hrBands, latestZones } from "@/lib/data/zones.ts";
 import { CalendarView, type Act, type Health, type Lap, type Load } from "@/components/CalendarView.tsx";
+import { loadSessions } from "@/lib/data/plan.ts";
+import { matchPlan } from "@/lib/plan/compliance.ts";
 
 export const dynamic = "force-dynamic";
 
@@ -29,6 +31,12 @@ export default async function CalendarPage({ searchParams }: { searchParams: Pro
     latestZones(db),
   ]);
   const activities = (acts.data ?? []) as Act[];
+  const sessions = await loadSessions(db, gridStart, gridEnd);
+  const match = matchPlan(
+    sessions.map((x) => ({ id: x.id, date: x.date, type: x.session_type, seconds: x.planned_duration_s, tss: x.planned_tss, status: x.status })),
+    activities.map((a) => ({ id: a.id, date: a.local_date, sport: a.sport, seconds: a.duration_s === null ? null : Number(a.duration_s), tss: a.tss === null ? null : Number(a.tss) })),
+    today,
+  );
   const lapsRes = activities.length
     ? await db.from("laps").select("activity_id, duration_s, avg_hr").in("activity_id", activities.map((a) => a.id))
     : { data: [] };
@@ -42,6 +50,9 @@ export default async function CalendarPage({ searchParams }: { searchParams: Pro
       health={(health.data ?? []) as Health[]}
       load={(load.data ?? []) as Load[]}
       bands={hrBands(zones)}
+      sessions={sessions}
+      byPlan={match.byPlan}
+      byAct={match.byAct}
     />
   );
 }

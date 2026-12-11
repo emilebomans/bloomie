@@ -9,6 +9,8 @@ import { loadEfforts } from "@/lib/data/peaks.ts";
 import { DISTANCE_PEAKS, DURATION_PEAKS, medalsFor } from "@/lib/analytics.ts";
 import { todayIso } from "@/lib/metrics/dates.ts";
 import { TIME_ZONE } from "@/lib/env.ts";
+import { loadSessions, planZones } from "@/lib/data/plan.ts";
+import { matchPlan } from "@/lib/plan/compliance.ts";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 30;
@@ -37,6 +39,18 @@ export default async function ActivityPage({ params, searchParams }: { params: P
     loadEfforts(db),
   ]);
 
+  // The planned session this workout completed, if any.
+  const [daySessions, dayActs] = await Promise.all([
+    loadSessions(db, a.local_date, a.local_date),
+    db.from("activities").select("id, local_date, sport, duration_s, tss").eq("local_date", a.local_date),
+  ]);
+  const m = matchPlan(
+    daySessions.map((x) => ({ id: x.id, date: x.date, type: x.session_type, seconds: x.planned_duration_s, tss: x.planned_tss, status: x.status })),
+    ((dayActs.data ?? []) as { id: number; local_date: string; sport: string; duration_s: number | null; tss: number | null }[]).map((x) => ({ id: x.id, date: x.local_date, sport: x.sport, seconds: x.duration_s === null ? null : Number(x.duration_s), tss: x.tss === null ? null : Number(x.tss) })),
+    todayIso(TIME_ZONE),
+  ).byAct.get(a.id);
+  const plannedSession = m ? daySessions.find((x) => x.id === m.planId) : undefined;
+
   return (
     <ActivityView
       a={a}
@@ -48,6 +62,7 @@ export default async function ActivityPage({ params, searchParams }: { params: P
       stream={stream}
       saved={Boolean(saved)}
       action={saveWorkoutLog}
+      planned={plannedSession && m ? { s: plannedSession, z: planZones(zones), match: m } : undefined}
       medals={medalsFor(a.id, efforts, [...DISTANCE_PEAKS, ...DURATION_PEAKS], todayIso(TIME_ZONE))}
     />
   );

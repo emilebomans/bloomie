@@ -22,7 +22,13 @@ export default async function InsightsPage({ searchParams }: { searchParams: Pro
   const view = VIEWS.some((x) => x.key === v) ? (v as string) : "now";
   const today = todayIso(TIME_ZONE);
   const db = await createClient();
-  const [ctx, responses, experiments] = await Promise.all([loadInsightContext(db, today), loadResponses(db), loadExperiments(db)]);
+  const [ctx, responses, experiments, goals] = await Promise.all([
+    loadInsightContext(db, today),
+    loadResponses(db),
+    loadExperiments(db),
+    db.from("goals").select("measure_key").eq("status", "active"),
+  ]);
+  const goalKeys = new Set(((goals.data ?? []) as { measure_key: string | null }[]).map((g) => g.measure_key).filter((k): k is string => !!k));
   const ev = evaluate(ctx, responses);
 
   return (
@@ -39,7 +45,7 @@ export default async function InsightsPage({ searchParams }: { searchParams: Pro
         ))}
       </nav>
       {saved ? <p className="saved" role="status">Saved.</p> : null}
-      {view === "now" ? <NowView ev={ev} /> : null}
+      {view === "now" ? <NowView ev={ev} goalKeys={goalKeys} /> : null}
       {view === "week" ? <WeekView review={weeklyReview(ctx, ev)} today={today} /> : null}
       {view === "month" ? <MonthView rows={monthlyReview(ctx, ev)} today={today} /> : null}
       {view === "experiments" ? (

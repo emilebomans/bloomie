@@ -6,6 +6,9 @@ import { areaLabel } from "@/lib/insights/types.ts";
 import { fmtChange, fmtMeasure } from "@/lib/insights/format.ts";
 import { OUTCOME_AFTER_DAYS, type Card, type Outcome } from "@/lib/insights/engine.ts";
 import { MiniChart } from "./MiniChart.tsx";
+import { createGoal } from "@/app/plan/actions.ts";
+import { GOAL_DEFAULTS } from "@/lib/plan/goals.ts";
+import { fmtMeasure as fmtM } from "@/lib/insights/format.ts";
 
 export const SEVERITY = { 3: "Urgent", 2: "Gap", 1: "Watch" } as const;
 const RESPONSE_LABEL = { will_do: "Will do", not_now: "Not now", not_relevant: "Not relevant", did_it: "Did it" } as const;
@@ -28,7 +31,8 @@ export function OutcomeLine({ o }: { o: Outcome }) {
   );
 }
 
-export function InsightCard({ card, today, compact }: { card: Card; today: string; compact?: boolean }) {
+export function InsightCard({ card, today, compact, goalKeys }: { card: Card; today: string; compact?: boolean; goalKeys?: Set<string> }) {
+  const goalDef = GOAL_DEFAULTS[card.key];
   const anchor = card.key.replace(".", "-");
   const r = card.latest;
   const forHow = duration(card.since, today);
@@ -111,6 +115,17 @@ export function InsightCard({ card, today, compact }: { card: Card; today: strin
             <button type="submit" name="response" value="not_relevant" className="quiet">Not relevant</button>
           </div>
         </form>
+      ) : null}
+      {!compact && goalDef && goalKeys ? (
+        goalKeys.has(card.key) ? (
+          <p className="small muted" style={{ marginTop: 8 }}>Tracked as a goal on the <a href="/plan#goals">Plan page</a>.</p>
+        ) : (
+          <form action={createGoal} style={{ marginTop: 8 }}>
+            <input type="hidden" name="measure_key" value={card.key} />
+            <input type="hidden" name="back" value="insights" />
+            <button type="submit" className="quiet small-btn">Make it a goal: {goalDef.title.toLowerCase()}{card.measure ? ` (now ${fmtM(card.measure.value, card.measure.fmt)})` : ""}</button>
+          </form>
+        )
       ) : null}
     </article>
   );

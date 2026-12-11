@@ -9,7 +9,7 @@ import { InsightCard, OutcomeLine } from "./InsightCard.tsx";
 
 // ---------- Now ----------
 
-export function NowView({ ev }: { ev: Evaluation }) {
+export function NowView({ ev, goalKeys }: { ev: Evaluation; goalKeys?: Set<string> }) {
   const open = ev.cards.filter((c) => c.state === "open");
   const working = ev.cards.filter((c) => c.state === "working");
   const snoozed = ev.cards.filter((c) => c.state === "snoozed");
@@ -37,13 +37,13 @@ export function NowView({ ev }: { ev: Evaluation }) {
 
       <h2>{open.length ? `${open.length} to look at, most important first` : "Nothing new to look at"}</h2>
       <div className="insights">
-        {open.map((c) => <InsightCard key={c.key} card={c} today={ev.today} />)}
+        {open.map((c) => <InsightCard key={c.key} card={c} today={ev.today} goalKeys={goalKeys} />)}
       </div>
 
       {working.length ? (
         <>
           <h2>You're working on</h2>
-          <div className="insights">{working.map((c) => <InsightCard key={c.key} card={c} today={ev.today} />)}</div>
+          <div className="insights">{working.map((c) => <InsightCard key={c.key} card={c} today={ev.today} goalKeys={goalKeys} />)}</div>
         </>
       ) : null}
 

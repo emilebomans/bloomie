@@ -4,6 +4,8 @@ import { fmtDuration, fmtHours, fmtKm, fmtMonth, mondayOf, num } from "@/lib/for
 import { FAMILY_LABEL, sportFamily, type SportFamily } from "@/lib/sports.ts";
 import { addSplit, intensitySplit, type Split } from "@/lib/intensity.ts";
 import { Ribbon } from "@/components/Ribbon.tsx";
+import type { SessionRow } from "@/lib/data/plan.ts";
+import { COMPLIANCE_LABEL, type Compliance, type Match } from "@/lib/plan/compliance.ts";
 
 export type Act = {
   id: number;
@@ -31,9 +33,14 @@ export type CalendarData = {
   health: Health[];
   load: Load[];
   bands: { lthr: number; lt1: number };
+  sessions?: SessionRow[];
+  byPlan?: Map<number, Match>;
+  byAct?: Map<number, Match>;
 };
 
-export function CalendarView({ monthStart, today, activities, laps, health, load, bands }: CalendarData) {
+const SHOWN: Compliance[] = ["done", "partial", "off", "missed"];
+
+export function CalendarView({ monthStart, today, activities, laps, health, load, bands, sessions = [], byPlan = new Map(), byAct = new Map() }: CalendarData) {
   const nextMonth = addDays(monthStart, 32).slice(0, 7);
   const prevMonth = addDays(monthStart, -1).slice(0, 7);
   const monthEnd = addDays(`${nextMonth}-01`, -1);
@@ -65,6 +72,12 @@ export function CalendarView({ monthStart, today, activities, laps, health, load
         <span><i style={{ background: "var(--threshold)" }} />Threshold, {bands.lt1} to {bands.lthr} bpm</span>
         <span><i style={{ background: "var(--hard)" }} />Hard, over {bands.lthr} bpm</span>
       </div>
+      {sessions.length ? (
+        <div className="legend" style={{ marginBottom: 12 }}>
+          {SHOWN.map((c) => <span key={c}><i className={`c-${c}`} />{COMPLIANCE_LABEL[c]}</span>)}
+          <span><i className="c-planned" />Planned</span>
+        </div>
+      ) : null}
 
       <div className="cal">
         {WEEKDAYS.map((d) => (
@@ -74,13 +87,15 @@ export function CalendarView({ monthStart, today, activities, laps, health, load
 
         {weeks.map((days) => {
           const weekActs = activities.filter((a) => a.local_date >= days[0] && a.local_date <= days[6]);
+          const weekPlan = sessions.filter((x) => x.date >= days[0] && x.date <= days[6]);
           return (
             <div className="week" key={days[0]}>
               {days.map((d) => {
                 const dayActs = weekActs.filter((a) => a.local_date === d);
+                const dayPlan = weekPlan.filter((x) => x.date === d && !byPlan.get(x.id)?.activityId);
                 const h = healthBy.get(d);
                 const inMonth = d >= monthStart && d <= monthEnd;
-                const cls = ["day", inMonth ? "" : "out", d === today ? "today" : "", dayActs.length ? "" : "empty"].filter(Boolean).join(" ");
+                const cls = ["day", inMonth ? "" : "out", d === today ? "today" : "", dayActs.length || dayPlan.length ? "" : "empty"].filter(Boolean).join(" ");
                 return (
                   <div className={cls} key={d}>
                     <Link href={`/metrics/${d}`} className="day-date" aria-label={`Metrics for ${d}`}>
@@ -96,13 +111,16 @@ export function CalendarView({ monthStart, today, activities, laps, health, load
                         </Link>
                       ) : null}
                       {dayActs.map((a) => (
-                        <WorkoutCard key={a.id} a={a} split={splitOf.get(a.id)!} />
+                        <WorkoutCard key={a.id} a={a} split={splitOf.get(a.id)!} match={byAct.get(a.id)} />
+                      ))}
+                      {dayPlan.map((x) => (
+                        <PlannedCard key={x.id} s={x} c={byPlan.get(x.id)?.compliance ?? "planned"} />
                       ))}
                     </div>
                   </div>
                 );
               })}
-              <WeekSummary acts={weekActs} splits={weekActs.map((a) => splitOf.get(a.id)!)} load={lastLoad(loadBy, days, today)} />
+              <WeekSummary acts={weekActs} splits={weekActs.map((a) => splitOf.get(a.id)!)} load={lastLoad(loadBy, days, today)} plan={weekPlan} />
             </div>
           );
         })}
@@ -111,10 +129,23 @@ export function CalendarView({ monthStart, today, activities, laps, health, load
   );
 }
 
-function WorkoutCard({ a, split }: { a: Act; split: Split }) {
+function PlannedCard({ s, c }: { s: SessionRow; c: Compliance }) {
+  return (
+    <Link href={`/plan/session/${s.id}`} className={`wk planned c-${c}`} title={COMPLIANCE_LABEL[c]}>
+      <div className="t">{s.slot !== "single" ? `${s.slot.toUpperCase()} · ` : ""}{s.title ?? s.session_type}</div>
+      <div className="m">
+        {[s.planned_duration_s ? fmtDuration(s.planned_duration_s) : "", s.planned_tss ? `${Math.round(s.planned_tss)} TSS` : "", c === "missed" ? "missed" : c === "skipped" ? "skipped" : s.rule && s.rule !== "kept" ? "adjusted" : ""]
+          .filter(Boolean)
+          .join(", ")}
+      </div>
+    </Link>
+  );
+}
+
+function WorkoutCard({ a, split, match }: { a: Act; split: Split; match?: Match }) {
   const fam = sportFamily(a.sport);
   return (
-    <Link href={`/activity/${a.id}`} className={`wk ${fam}`}>
+    <Link href={`/activity/${a.id}`} className={`wk ${fam}${match ? ` c-${match.compliance}` : ""}`} title={match ? `${COMPLIANCE_LABEL[match.compliance]}${match.ratio ? `, ${Math.round(match.ratio * 100)}% of plan` : ""}` : undefined}>
       <div className="t">{a.name ?? FAMILY_LABEL[fam]}</div>
       <div className="m">
         {[fmtDuration(num(a.duration_s)), fmtKm(num(a.distance_m)), a.tss !== null ? `${Math.round(Number(a.tss))} TSS` : ""].filter(Boolean).join(", ")}
@@ -124,7 +155,9 @@ function WorkoutCard({ a, split }: { a: Act; split: Split }) {
   );
 }
 
-function WeekSummary({ acts, splits, load }: { acts: Act[]; splits: Split[]; load: Load | null }) {
+function WeekSummary({ acts, splits, load, plan = [] }: { acts: Act[]; splits: Split[]; load: Load | null; plan?: SessionRow[] }) {
+  const planSec = plan.filter((x) => x.status !== "skipped").reduce((s, x) => s + (x.planned_duration_s ?? 0), 0);
+  const planTss = plan.filter((x) => x.status !== "skipped").reduce((s, x) => s + (x.planned_tss ?? 0), 0);
   const totals = { dur: 0, dist: 0, tss: 0, elev: 0, kj: 0 };
   const byFam = new Map<SportFamily, number>();
   for (const a of acts) {
@@ -164,12 +197,13 @@ function WeekSummary({ acts, splits, load }: { acts: Act[]; splits: Split[]; loa
           <dl>
             {totals.dist > 0 ? (<><dt>Distance</dt><dd>{fmtKm(totals.dist)}</dd></>) : null}
             <dt>TSS</dt><dd>{Math.round(totals.tss)}</dd>
+            {planSec ? (<><dt>Planned</dt><dd>{fmtHours(planSec)}, {Math.round(planTss)} TSS</dd></>) : null}
             {totals.elev > 0 ? (<><dt>Climb</dt><dd>{Math.round(totals.elev)} m</dd></>) : null}
             {totals.kj > 0 ? (<><dt>Work</dt><dd>{Math.round(totals.kj)} kJ</dd></>) : null}
           </dl>
         </>
       ) : (
-        <p className="muted small" style={{ marginTop: 8 }}>No training</p>
+        <p className="muted small" style={{ marginTop: 8 }}>{planSec ? `Planned ${fmtHours(planSec)}, ${Math.round(planTss)} TSS` : "No training"}</p>
       )}
     </aside>
   );

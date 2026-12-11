@@ -1,0 +1,118 @@
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { addDays } from "../metrics/dates.ts";
+import { readinessFor, type HealthDay } from "../metrics/readiness.ts";
+import { num } from "../format.ts";
+import { hrBands, latestZones, type ZoneRow } from "./zones.ts";
+import { totals, workoutByKey, type PlanZones, type SessionType, type Workout } from "../plan/library.ts";
+import { morningRules, type DaySession } from "../plan/rules.ts";
+import type { PlanWeek } from "../plan/generator.ts";
+
+export type SessionRow = {
+  id: number;
+  plan_id: number | null;
+  date: string;
+  slot: "am" | "pm" | "single";
+  session_type: SessionType;
+  title: string | null;
+  workout_key: string | null;
+  phase: string | null;
+  structure: { workout?: Workout };
+  status: "planned" | "done" | "skipped" | "moved";
+  reason: string | null;
+  rule: string | null;
+  original: { session_type: SessionType; title: string | null; structure: { workout?: Workout }; planned_duration_s: number | null; planned_tss: number | null } | null;
+  adjusted_on: string | null;
+  created_by: "rules" | "chat" | "user";
+  planned_duration_s: number | null;
+  planned_distance_m: number | null;
+  planned_tss: number | null;
+};
+
+export const SESSION_COLS =
+  "id, plan_id, date, slot, session_type, title, workout_key, phase, structure, status, reason, rule, original, adjusted_on, created_by, planned_duration_s, planned_distance_m, planned_tss";
+
+export function planZones(z: ZoneRow | null): PlanZones {
+  const b = hrBands(z);
+  return { lt1: b.lt1, lthr: b.lthr, thresholdPace: num(z?.threshold_pace_s_per_km) ?? 290 };
+}
+
+/** The workout a session holds, falling back to its library key. */
+export function sessionWorkout(s: Pick<SessionRow, "structure" | "workout_key" | "title">): Workout | null {
+  return s.structure?.workout ?? (s.workout_key ? workoutByKey(s.workout_key) : null);
+}
+
+export async function loadSessions(db: SupabaseClient, from: string, to: string): Promise<SessionRow[]> {
+  const { data, error } = await db.from("plan_sessions").select(SESSION_COLS).gte("date", from).lte("date", to).order("date").order("slot");
+  if (error) throw new Error(`Plan sessions: ${error.message}`);
+  return (data ?? []).map((r) => ({ ...r, planned_duration_s: num(r.planned_duration_s), planned_tss: num(r.planned_tss), planned_distance_m: num(r.planned_distance_m) })) as SessionRow[];
+}
+
+export type PlanRow = { id: number; name: string; template: string; event_id: number | null; start_date: string; end_date: string; settings: Record<string, unknown>; weeks: PlanWeek[]; status: string; created_at: string };
+
+export async function activePlan(db: SupabaseClient): Promise<PlanRow | null> {
+  const { data } = await db.from("plans").select("id, name, template, event_id, start_date, end_date, settings, weeks, status, created_at").eq("status", "active").order("created_at", { ascending: false }).limit(1);
+  return (data?.[0] as PlanRow | undefined) ?? null;
+}
+
+export type MorningResult = { checked: number; changed: number; waiting: boolean };
+
+/**
+ * Runs the morning rules on today's planned sessions, once a day, after
+ * last night's data is in. Works with the user's client (RLS) or the admin
+ * client with userId (the cron job).
+ */
+export async function applyMorningRules(db: SupabaseClient, today: string, userId?: string): Promise<MorningResult> {
+  // With the admin client, filter to the one user; with the user's client, RLS does it.
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const own = (q: any) => (userId ? q.eq("user_id", userId) : q);
+  const { data: rows, error } = await own(db.from("plan_sessions").select(SESSION_COLS).eq("date", today).eq("status", "planned"));
+  if (error) throw new Error(`Morning rules: ${error.message}`);
+  const pending = ((rows ?? []) as SessionRow[]).filter((r) => r.adjusted_on !== today);
+  if (!pending.length) return { checked: 0, changed: 0, waiting: false };
+
+  const [health, load, logs, zoneRes] = await Promise.all([
+    own(db.from("daily_health").select("date, hrv_ms, resting_hr, sleep_h").gte("date", addDays(today, -61)).lte("date", today)),
+    own(db.from("daily_load").select("date, tsb").lte("date", today)).order("date", { ascending: false }).limit(1),
+    own(db.from("daily_log").select("date, illness, pain").gte("date", addDays(today, -1)).lte("date", today)),
+    userId ? own(db.from("zones").select("id, valid_from, lthr, resting_hr, max_hr, lt1_hr, threshold_pace_s_per_km, notes")).order("valid_from", { ascending: false }).limit(1) : null,
+  ]);
+  const hist: HealthDay[] = ((health.data ?? []) as { date: string; hrv_ms: number | null; resting_hr: number | null; sleep_h: number | null }[]).map((h) => ({ date: String(h.date), hrvMs: num(h.hrv_ms), restingHr: num(h.resting_hr), sleepH: num(h.sleep_h) }));
+  const todayRow = hist.find((h) => h.date === today);
+  const logsRows = (logs.data ?? []) as { illness: boolean; pain: boolean }[];
+  const illness = logsRows.some((l) => l.illness);
+  const pain = logsRows.some((l) => l.pain);
+  // Wait for last night's data, unless a log already decides the day.
+  if (!todayRow || (todayRow.hrvMs === null && todayRow.sleepH === null)) {
+    if (!illness && !pain) return { checked: 0, changed: 0, waiting: true };
+  }
+  const zones = userId ? ((zoneRes?.data?.[0] as ZoneRow | undefined) ?? null) : await latestZones(db);
+  const z = planZones(zones);
+  const tsb = num((load.data?.[0] as { tsb: number } | undefined)?.tsb);
+
+  const day: DaySession[] = pending.map((r) => ({ id: r.id, slot: r.slot, type: r.session_type, workout: sessionWorkout(r) ?? (workoutByKey("easy_30") as Workout) }));
+  const out = morningRules(day, { readiness: readinessFor(today, hist), tsb, illness, pain }, z);
+
+  let changed = 0;
+  for (const a of out) {
+    const r = pending.find((x) => x.id === a.id) as SessionRow;
+    const patch: Record<string, unknown> = { adjusted_on: today };
+    if (a.changed) {
+      changed++;
+      const t = totals(a.workout, z);
+      patch.original = r.original ?? { session_type: r.session_type, title: r.title, structure: r.structure, planned_duration_s: r.planned_duration_s, planned_tss: r.planned_tss };
+      patch.session_type = a.type;
+      patch.title = a.workout.name;
+      patch.structure = { ...r.structure, workout: a.workout };
+      patch.workout_key = a.workout.key;
+      patch.planned_duration_s = t.seconds;
+      patch.planned_distance_m = a.workout.sport === "running" ? t.metres : null;
+      patch.planned_tss = t.tss;
+      patch.reason = a.reason;
+      patch.rule = a.rule;
+      patch.updated_at = new Date().toISOString();
+    }
+    const { error: upErr } = await db.from("plan_sessions").update(patch).eq("id", a.id);
+    if (upErr) throw new Error(`Morning rules: ${upErr.message}`);
+  }
+  return { checked: out.length, changed, waiting: false };
+}

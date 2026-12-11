@@ -6,6 +6,11 @@ import { fmtDayLong, fmtDuration, fmtKm, fmtNum, fmtPace, num } from "@/lib/form
 import type { Stream } from "@/lib/stream.ts";
 import { Ribbon } from "@/components/Ribbon.tsx";
 import { SeriesPanel } from "@/components/Charts.tsx";
+import type { SessionRow } from "@/lib/data/plan.ts";
+import { sessionWorkout } from "@/lib/data/plan.ts";
+import type { PlanZones } from "@/lib/plan/library.ts";
+import { COMPLIANCE_LABEL, type Match } from "@/lib/plan/compliance.ts";
+import { WorkoutSteps } from "@/components/plan/WorkoutDetail.tsx";
 
 export type Activity = {
   id: number;
@@ -45,9 +50,10 @@ export type ActivityData = {
   saved: boolean;
   action: (formData: FormData) => void | Promise<void>;
   medals?: { category: string; window: string; rank: 1 | 2 | 3 }[];
+  planned?: { s: SessionRow; z: PlanZones; match: Match };
 };
 
-export function ActivityView({ a, laps, log, lactate, shoes, bands, stream, saved, action, medals = [] }: ActivityData) {
+export function ActivityView({ a, laps, log, lactate, shoes, bands, stream, saved, action, medals = [], planned }: ActivityData) {
   const split: Split = intensitySplit(laps, bands.lthr, bands.lt1);
   const fam = sportFamily(a.sport);
   const isRun = fam === "run";
@@ -107,6 +113,8 @@ export function ActivityView({ a, laps, log, lactate, shoes, bands, stream, save
               {power ? <Stat k="Average power" v={fmtNum(power)} unit="W" /> : null}
               {isRun && a.cadence ? <Stat k="Cadence" v={fmtNum(num(a.cadence))} unit="spm" /> : null}
             </div>
+
+            {planned ? <PlannedVsCompleted p={planned} a={a} /> : null}
 
             {split.easy + split.threshold + split.hard > 0 ? (
               <div style={{ marginTop: 18 }}>
@@ -285,6 +293,31 @@ function Stat({ k, v, unit }: { k: string; v: string; unit?: string }) {
         {v}
         {unit ? <small>{unit}</small> : null}
       </div>
+    </div>
+  );
+}
+
+function PlannedVsCompleted({ p, a }: { p: { s: SessionRow; z: PlanZones; match: Match }; a: Activity }) {
+  const w = sessionWorkout(p.s);
+  const pct = (done: number | null, plan: number | null) => (done !== null && plan ? `${Math.round((done / plan) * 100)}%` : "–");
+  return (
+    <div style={{ marginTop: 18 }}>
+      <div className="chart-head">
+        <h3>Planned against completed</h3>
+        <span className={`c-tag c-${p.match.compliance}`}>{COMPLIANCE_LABEL[p.match.compliance]}</span>
+      </div>
+      <div className="table-wrap">
+        <table>
+          <thead><tr><th></th><th>Planned</th><th>Completed</th><th>Of plan</th></tr></thead>
+          <tbody>
+            <tr><td>Duration</td><td>{fmtDuration(p.s.planned_duration_s)}</td><td>{fmtDuration(num(a.duration_s))}</td><td>{pct(num(a.duration_s), p.s.planned_duration_s)}</td></tr>
+            {p.s.planned_distance_m ? <tr><td>Distance</td><td>{fmtKm(p.s.planned_distance_m)}</td><td>{fmtKm(num(a.distance_m))}</td><td>{pct(num(a.distance_m), p.s.planned_distance_m)}</td></tr> : null}
+            {p.s.planned_tss ? <tr><td>TSS</td><td>{fmtNum(p.s.planned_tss)}</td><td>{fmtNum(num(a.tss))}</td><td>{pct(num(a.tss), p.s.planned_tss)}</td></tr> : null}
+          </tbody>
+        </table>
+      </div>
+      <p className="small" style={{ margin: "10px 0 4px" }}><strong>{p.s.title}</strong>{p.s.reason && p.s.rule !== "kept" ? <span className="muted"> · Changed that morning: {p.s.reason}</span> : null}</p>
+      {w ? <WorkoutSteps w={w} z={p.z} compact /> : null}
     </div>
   );
 }

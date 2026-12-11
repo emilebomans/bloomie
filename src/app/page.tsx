@@ -16,6 +16,9 @@ import { Ribbon } from "@/components/Ribbon.tsx";
 import { loadExperiments, loadInsightContext, loadResponses } from "@/lib/data/insights.ts";
 import { dailyLine, evaluate } from "@/lib/insights/engine.ts";
 import { SEVERITY } from "@/components/insights/InsightCard.tsx";
+import { applyMorningRules, loadSessions, planZones } from "@/lib/data/plan.ts";
+import { matchPlan } from "@/lib/plan/compliance.ts";
+import { SessionCard } from "@/components/plan/SessionCard.tsx";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60; // room for the "Sync now" action
@@ -84,6 +87,28 @@ export default async function Today() {
   const line = dailyLine(evaluate(ictx, responses));
   const isSunday = new Date(`${today}T00:00:00Z`).getUTCDay() === 0;
   const running = experiments.find((e) => e.status === "running" && e.start_date <= today);
+  // Plan: the morning rules run in the 05:30 sync; this catches a late night's data.
+  let morning: Awaited<ReturnType<typeof applyMorningRules>> | null = null;
+  try {
+    morning = await applyMorningRules(supabase, today);
+  } catch {
+    morning = null;
+  }
+  const tomorrow = addDays(today, 1);
+  const [planned, todayActs, nextEvent] = await Promise.all([
+    loadSessions(supabase, today, tomorrow),
+    supabase.from("activities").select("id, local_date, sport, duration_s, tss").eq("local_date", today),
+    supabase.from("events").select("name, date, priority").gte("date", today).order("priority").order("date").limit(1),
+  ]);
+  const pz = planZones(zones);
+  const todayPlan = planned.filter((x) => x.date === today);
+  const tomorrowPlan = planned.filter((x) => x.date === tomorrow);
+  const todayMatch = matchPlan(
+    todayPlan.map((x) => ({ id: x.id, date: x.date, type: x.session_type, seconds: x.planned_duration_s, tss: x.planned_tss, status: x.status })),
+    ((todayActs.data ?? []) as { id: number; local_date: string; sport: string; duration_s: number | null; tss: number | null }[]).map((a) => ({ id: a.id, date: a.local_date, sport: a.sport, seconds: a.duration_s === null ? null : Number(a.duration_s), tss: a.tss === null ? null : Number(a.tss) })),
+    today,
+  ).byPlan;
+  const ev = (nextEvent.data?.[0] ?? null) as { name: string; date: string; priority: string } | null;
   const l = (load.data?.[0] ?? null) as LoadRow | null;
   const sync = lastSync.data?.[0] as { finished_at: string | null; ok: boolean | null } | undefined;
 
@@ -117,6 +142,27 @@ export default async function Today() {
           {running ? <Link href="/insights?view=experiments">Experiment: {running.title}, day {Math.min(daysBetween(running.start_date, today) + 1, daysBetween(running.start_date, running.end_date) + 1)}</Link> : null}
         </p>
       ) : null}
+
+      <section className="panel" aria-label="Today's plan">
+        <div className="chart-head">
+          <h3>Plan</h3>
+          {ev ? <span className="small muted">{ev.name} in {daysBetween(today, ev.date) >= 14 ? `${Math.floor(daysBetween(today, ev.date) / 7)} weeks` : `${daysBetween(today, ev.date)} days`}</span> : null}
+        </div>
+        {todayPlan.length ? (
+          todayPlan.map((x) => <SessionCard key={x.id} s={x} z={pz} match={todayMatch.get(x.id)} />)
+        ) : (
+          <p className="muted small" style={{ margin: 0 }}>Nothing planned today. <Link href="/plan">Plan</Link></p>
+        )}
+        {morning?.waiting && todayPlan.some((x) => x.status === "planned") ? (
+          <p className="small muted">The morning rules check today once last night's HRV and sleep are in.</p>
+        ) : null}
+        {tomorrowPlan.length ? (
+          <div style={{ marginTop: 14 }}>
+            <p className="small muted" style={{ margin: "0 0 4px" }}>Tomorrow</p>
+            {tomorrowPlan.map((x) => <SessionCard key={x.id} s={x} z={pz} compact />)}
+          </div>
+        ) : null}
+      </section>
 
       <section className="panel" aria-label="Readiness">
         <h3>Recovery</h3>
