@@ -22,17 +22,70 @@ export class GarminApiError extends Error {
   }
 }
 
+// Garmin's gateway sometimes times out or throttles. Retry those, not real errors.
+const RETRY_STATUS = new Set([429, 500, 502, 503, 504]);
+const MAX_ATTEMPTS = 5;
+
+async function fetchWithRetry(url: string | URL, init: RequestInit, label: string): Promise<Response> {
+  let lastError: unknown;
+  for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
+    try {
+      const res = await fetch(url, { ...init, signal: AbortSignal.timeout(TIMEOUT_MS) });
+      if (res.ok || !RETRY_STATUS.has(res.status) || attempt === MAX_ATTEMPTS) return res;
+      lastError = new GarminApiError(res.status, `${label} failed (${res.status})`);
+      await res.body?.cancel();
+      await sleep(retryDelayMs(attempt, res.headers.get("retry-after")));
+    } catch (e) {
+      // Network error or timeout.
+      lastError = e;
+      if (attempt === MAX_ATTEMPTS) break;
+      await sleep(retryDelayMs(attempt, null));
+    }
+  }
+  throw lastError instanceof Error ? lastError : new GarminApiError(0, `${label} failed: ${String(lastError)}`);
+}
+
+export function retryDelayMs(attempt: number, retryAfter: string | null): number {
+  const seconds = retryAfter !== null ? Number(retryAfter) : NaN;
+  if (Number.isFinite(seconds) && seconds >= 0) return Math.min(seconds, 60) * 1000;
+  return Math.min(2 ** attempt, 30) * 1000; // 2, 4, 8, 16, 30 s
+}
+
+function sleep(ms: number) {
+  return new Promise((r) => setTimeout(r, ms));
+}
+
+// One token per key, reused until shortly before it expires (tokens last up to 24 h).
+const tokenCache = new Map<string, { token: string; expiresAt: number }>();
+
 export async function getAccessToken(apiKey: string): Promise<string> {
   if (!apiKey?.trim()) throw new GarminApiError(0, "GARMIN_PERSONAL_API_KEY is not set");
-  const res = await fetch(`${GARMIN_BASE_URL}${TOKEN_PATH}`, {
-    method: "POST",
-    headers: { Accept: "*/*", Authorization: `ApiKey ${apiKey.trim()}` },
-    signal: AbortSignal.timeout(TIMEOUT_MS),
-  });
+  const key = apiKey.trim();
+  const cached = tokenCache.get(key);
+  if (cached && cached.expiresAt > Date.now()) return cached.token;
+
+  const res = await fetchWithRetry(
+    `${GARMIN_BASE_URL}${TOKEN_PATH}`,
+    { method: "POST", headers: { Accept: "*/*", Authorization: `ApiKey ${key}` } },
+    "Token exchange",
+  );
   if (!res.ok) {
     throw new GarminApiError(res.status, `Token exchange failed (${res.status}): ${(await res.text()).slice(0, 300)}`);
   }
-  return (await res.text()).trim();
+  const token = (await res.text()).trim();
+  tokenCache.set(key, { token, expiresAt: tokenExpiry(token) - 10 * 60_000 });
+  return token;
+}
+
+/** Expiry from the JWT's exp claim, or 12 hours from now if it can't be read. */
+export function tokenExpiry(token: string, now = Date.now()): number {
+  try {
+    const payload = JSON.parse(Buffer.from(token.split(".")[1], "base64url").toString("utf8")) as { exp?: number };
+    if (typeof payload.exp === "number") return payload.exp * 1000;
+  } catch {
+    // Not a readable JWT.
+  }
+  return now + 12 * 3_600_000;
 }
 
 type Params = Record<string, string | number | undefined>;
@@ -43,10 +96,7 @@ export function createGarminClient(accessToken: string) {
     for (const [k, v] of Object.entries(params ?? {})) {
       if (v !== undefined) url.searchParams.set(k, String(v));
     }
-    const res = await fetch(url, {
-      headers: { Accept: accept, Authorization: `Bearer ${accessToken}` },
-      signal: AbortSignal.timeout(TIMEOUT_MS),
-    });
+    const res = await fetchWithRetry(url, { headers: { Accept: accept, Authorization: `Bearer ${accessToken}` } }, `GET ${path}`);
     if (!res.ok) {
       throw new GarminApiError(res.status, `GET ${path} failed (${res.status}): ${(await res.text()).slice(0, 300)}`);
     }
