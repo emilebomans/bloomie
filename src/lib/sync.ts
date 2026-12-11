@@ -4,7 +4,8 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { createGarminClient, getAccessToken, type GarminClient } from "./garmin/client.ts";
 import { mapActivity, mapDailySummaries, mapHrv, mapSleep, mergeHealth, records, type ActivityRow } from "./garmin/map.ts";
-import { extractFit, parseLaps } from "./garmin/fit.ts";
+import { extractFit, parseFit } from "./garmin/fit.ts";
+import { computeEstimates, isOutdoorRun, saveProfile } from "./thresholds.ts";
 import { loadSeries, sessionTss, type Thresholds } from "./metrics/load.ts";
 import { addDays } from "./metrics/dates.ts";
 
@@ -67,8 +68,10 @@ export async function runSync(o: SyncOptions): Promise<SyncSummary> {
           }
           const path = `${userId}/${a.garmin_id}.fit`;
           must(await db.storage.from("fit-files").upload(path, fit, { contentType: "application/octet-stream", upsert: true }));
-          const laps = parseLaps(fit).map((l) => ({ ...l, user_id: userId, activity_id: a.id }));
+          const parsed = parseFit(fit);
+          const laps = parsed.laps.map((l) => ({ ...l, user_id: userId, activity_id: a.id }));
           if (laps.length) must(await db.from("laps").upsert(laps, { onConflict: "activity_id,lap_index" }));
+          if (isOutdoorRun(a.sport)) await saveProfile(db, userId, a, parsed.records);
           must(await db.from("activities").update({ fit_path: path }).eq("id", a.id));
           a.fit_path = path;
           summary.newFiles++;
@@ -121,6 +124,9 @@ export async function runSync(o: SyncOptions): Promise<SyncSummary> {
 
     // 5. Fitness, fatigue and form, rebuilt from the full history
     summary.loadDays = await rebuildDailyLoad(db, userId, o.to);
+
+    // 6. Rolling threshold estimate for the last day of the window (never changes zones)
+    await attempt(() => computeEstimates(db, userId, [o.to]), "threshold estimate", summary);
 
     must(await db.from("sync_runs").update({ finished_at: new Date().toISOString(), ok: true, summary }).eq("id", run.id));
     return summary;

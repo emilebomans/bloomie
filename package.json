@@ -14,7 +14,8 @@
     "typecheck": "tsc --noEmit",
     "test": "node --test \"src/**/*.test.ts\"",
     "backfill": "node --env-file=.env.local scripts/backfill.ts",
-    "probe": "node --env-file=.env.local scripts/probe-garmin.ts"
+    "probe": "node --env-file=.env.local scripts/probe-garmin.ts",
+    "thresholds": "node --env-file=.env.local scripts/thresholds.ts"
   },
   "dependencies": {
     "@garmin/fitsdk": "^21.158.0",

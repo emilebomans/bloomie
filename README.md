@@ -105,6 +105,17 @@ From then on the sync runs every morning at 05:30 UTC (06:30 in Luxembourg in wi
 
 Open the Vercel URL in Safari or Chrome > Share > Add to Home Screen. It opens full screen like an app and updates every time you deploy.
 
+## Threshold estimates
+
+Bloomie estimates critical speed, threshold (LT2) pace and HR, and the easy ceiling (LT1) from your own runs, rolling day by day.
+Method and sources: `docs/threshold-estimation.md`. It needs .FIT files, so run the backfill without `--no-files` first, then:
+
+```bash
+npm run thresholds                         # weekly estimates for the last year
+```
+
+The daily sync updates today's estimate. Estimates never change your zones on their own.
+
 ## Notes
 
 - **Personal use only.** Garmin's personal key is meant for your own data, not for an app serving other people.
