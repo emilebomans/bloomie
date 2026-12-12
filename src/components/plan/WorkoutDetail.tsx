@@ -1,7 +1,7 @@
-import type { PlanZones, Workout } from "@/lib/plan/library.ts";
-import { totals } from "@/lib/plan/library.ts";
-import { blockLines } from "@/lib/plan/describe.ts";
-import { fmtDuration, fmtKm } from "@/lib/format.ts";
+import type { PlanZones, Workout } from "@/engine/plan/library.ts";
+import { totals } from "@/engine/plan/library.ts";
+import { blockLines } from "@/engine/plan/describe.ts";
+import { fmtDuration, fmtKm } from "@/engine/shared/format.ts";
 
 /** A workout's steps, exercises and totals. */
 export function WorkoutSteps({ w, z, compact }: { w: Workout; z: PlanZones; compact?: boolean }) {

@@ -1,6 +1,6 @@
 // Annual training plan: planned against completed per week, coloured by phase.
-import { PHASES, phaseLabel, type PlanWeek } from "@/lib/plan/generator.ts";
-import { fmtDayShort } from "@/lib/format.ts";
+import { PHASES, phaseLabel, type PlanWeek } from "@/engine/plan/generator.ts";
+import { fmtDayShort } from "@/engine/shared/format.ts";
 
 export type AtpWeek = PlanWeek & { doneHours: number; doneTss: number };
 

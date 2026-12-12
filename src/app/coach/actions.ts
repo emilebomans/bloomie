@@ -2,12 +2,13 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server.ts";
-import { todayIso } from "@/lib/metrics/dates.ts";
+import { emitEvent } from "@/lib/data/events.ts";
+import { todayIso } from "@/engine/metrics/dates.ts";
 import { TIME_ZONE } from "@/lib/env.ts";
 import { latestZones } from "@/lib/data/zones.ts";
 import { planZones } from "@/lib/data/plan.ts";
 import { coachTurn, CoachUnavailable, type Msg } from "@/lib/coach/run.ts";
-import { checkChange } from "@/lib/coach/guard.ts";
+import { checkChange } from "@/engine/guard/guard.ts";
 import { applyChange, guardState } from "@/lib/coach/state.ts";
 import type { Proposal } from "@/lib/coach/tools.ts";
 
@@ -34,6 +35,7 @@ export async function sendMessage(f: FormData) {
       usage: reply.usage,
     });
     if (error) throw new Error(error.message);
+    await emitEvent(db, { type: "coach.replied", source: "coach", entity: "chat", payload: { proposals: reply.proposals.length, tools: reply.toolLog.length } });
   } catch (e) {
     const msg = e instanceof CoachUnavailable ? "The coach isn't connected yet: add GEMINI_API_KEY (and GROQ_API_KEY as a fallback) in Vercel, Settings → Environment Variables, then redeploy." : `Something went wrong: ${e instanceof Error ? e.message : String(e)}`;
     await db.from("chat_messages").insert({ role: "assistant", content: msg, tool_calls: [] });
@@ -66,6 +68,8 @@ export async function decide(f: FormData) {
     }
   }
   await db.from("chat_messages").update({ proposed_change: { proposals } }).eq("id", id);
+  const q = proposals[index];
+  await emitEvent(db, { type: `coach.proposal.${q.status}`, source: "you", entity: "chat_message", entityId: id, payload: { index, kind: p.change.kind, reason: p.change.reason, note: q.note ?? null } });
   revalidatePath("/coach");
   revalidatePath("/");
   revalidatePath("/calendar");

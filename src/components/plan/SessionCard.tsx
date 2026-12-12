@@ -2,10 +2,10 @@
 import Link from "next/link";
 import type { SessionRow } from "@/lib/data/plan.ts";
 import { sessionWorkout } from "@/lib/data/plan.ts";
-import type { PlanZones } from "@/lib/plan/library.ts";
-import { phaseLabel } from "@/lib/plan/generator.ts";
-import { COMPLIANCE_LABEL, type Match } from "@/lib/plan/compliance.ts";
-import { fmtDuration } from "@/lib/format.ts";
+import type { PlanZones } from "@/engine/plan/library.ts";
+import { phaseLabel } from "@/engine/plan/generator.ts";
+import { COMPLIANCE_LABEL, type Match } from "@/engine/plan/compliance.ts";
+import { fmtDuration } from "@/engine/shared/format.ts";
 import { deleteSession, keepOriginal, setSessionStatus } from "@/app/plan/actions.ts";
 import { FitLink, WorkoutSteps } from "./WorkoutDetail.tsx";
 

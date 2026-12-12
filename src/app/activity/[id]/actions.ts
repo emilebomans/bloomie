@@ -2,6 +2,7 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server.ts";
+import { emitEvent } from "@/lib/data/events.ts";
 
 const intOrNull = (v: FormDataEntryValue | null, lo: number, hi: number) => {
   const n = Number(v);
@@ -58,6 +59,7 @@ export async function saveWorkoutLog(formData: FormData) {
     if (ins.error) throw new Error(`Could not save lactate: ${ins.error.message}`);
   }
 
+  await emitEvent(db, { type: "workout.logged", source: "you", entity: "activity", entityId: id, payload: { feel: intOrNull(formData.get("feel"), 1, 5), rpe: intOrNull(formData.get("rpe"), 1, 10), tags, lactate_readings: readings.length } });
   revalidatePath(`/activity/${id}`);
   redirect(`/activity/${id}?saved=1`);
 }

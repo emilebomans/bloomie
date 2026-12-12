@@ -1,6 +1,6 @@
 // Aggregations behind the Performance, Peaks and Dashboard screens. Pure
 // functions over rows already loaded from the database, so they are testable.
-import { addDays, daysBetween } from "./metrics/dates.ts";
+import { addDays, daysBetween } from "../metrics/dates.ts";
 import { mondayOf } from "./format.ts";
 import { sportFamily, type SportFamily } from "./sports.ts";
 import { intensitySplit, type Split } from "./intensity.ts";

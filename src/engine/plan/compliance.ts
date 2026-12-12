@@ -1,7 +1,7 @@
 // Planned against completed. Each planned session is matched to a completed
 // activity of the same kind on the same day, and coloured by how close the
 // duration came (or TSS, when both have it), the way TrainingPeaks does.
-import { sportFamily } from "../sports.ts";
+import { sportFamily } from "../shared/sports.ts";
 import type { SessionType } from "./library.ts";
 
 export type Compliance = "done" | "partial" | "off" | "missed" | "planned" | "skipped" | "rest";

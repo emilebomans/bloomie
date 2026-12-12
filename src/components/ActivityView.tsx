@@ -1,15 +1,15 @@
 import Link from "next/link";
-import type { Split } from "@/lib/intensity.ts";
-import { intensitySplit } from "@/lib/intensity.ts";
-import { sportFamily, sportLabel } from "@/lib/sports.ts";
-import { fmtDayLong, fmtDuration, fmtKm, fmtNum, fmtPace, num } from "@/lib/format.ts";
+import type { Split } from "@/engine/shared/intensity.ts";
+import { intensitySplit } from "@/engine/shared/intensity.ts";
+import { sportFamily, sportLabel } from "@/engine/shared/sports.ts";
+import { fmtDayLong, fmtDuration, fmtKm, fmtNum, fmtPace, num } from "@/engine/shared/format.ts";
 import type { Stream } from "@/lib/stream.ts";
 import { Ribbon } from "@/components/Ribbon.tsx";
 import { SeriesPanel } from "@/components/Charts.tsx";
 import type { SessionRow } from "@/lib/data/plan.ts";
 import { sessionWorkout } from "@/lib/data/plan.ts";
-import type { PlanZones } from "@/lib/plan/library.ts";
-import { COMPLIANCE_LABEL, type Match } from "@/lib/plan/compliance.ts";
+import type { PlanZones } from "@/engine/plan/library.ts";
+import { COMPLIANCE_LABEL, type Match } from "@/engine/plan/compliance.ts";
 import { WorkoutSteps } from "@/components/plan/WorkoutDetail.tsx";
 
 export type Activity = {

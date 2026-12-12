@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { checkChange, type GuardSession, type GuardState } from "./guard.ts";
+import { checkChange, type GuardSession, type GuardState } from "../../engine/guard/guard.ts";
 import { coachTurn, CoachUnavailable } from "./run.ts";
 
 const Z = { lt1: 160, lthr: 182, thresholdPace: 290 };
@@ -143,11 +143,11 @@ test("a Gemini rate limit mid-turn falls over to Groq, with plain messages", asy
   );
 });
 
-test("when every provider fails, the turn fails with the last error", async () => {
+test("when every provider fails, the error names each one", async () => {
   await withFetch(
     () => new Response("down", { status: 503 }),
     async () => {
-      await assert.rejects(coachTurn({} as never, TODAY, [], "hi", [P("gemini"), P("groq")]), /No coach provider answered\. Groq 503/);
+      await assert.rejects(coachTurn({} as never, TODAY, [], "hi", [P("gemini"), P("groq")]), /No coach provider answered\. Gemini 503: down \| Groq 503: down/);
     },
   );
 });

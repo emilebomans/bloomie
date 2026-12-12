@@ -1,9 +1,9 @@
 import Link from "next/link";
-import { addDays } from "@/lib/metrics/dates.ts";
-import { fmtDayShort } from "@/lib/format.ts";
-import { areaLabel } from "@/lib/insights/types.ts";
-import { fmtChange, fmtMeasure } from "@/lib/insights/format.ts";
-import { EXPERIMENT_METRICS, EXPERIMENT_TEMPLATES, MONTH_POINTS, type Evaluation, type ExperimentResult, type ExperimentRow, type MeasureChange, type MonthlyRow, type WeeklyReview } from "@/lib/insights/engine.ts";
+import { addDays } from "@/engine/metrics/dates.ts";
+import { fmtDayShort } from "@/engine/shared/format.ts";
+import { areaLabel } from "@/engine/insights/types.ts";
+import { fmtChange, fmtMeasure } from "@/engine/insights/format.ts";
+import { EXPERIMENT_METRICS, EXPERIMENT_TEMPLATES, MONTH_POINTS, type Evaluation, type ExperimentResult, type ExperimentRow, type MeasureChange, type MonthlyRow, type WeeklyReview } from "@/engine/insights/engine.ts";
 import { endExperiment, startExperiment } from "@/app/insights/actions.ts";
 import { InsightCard, OutcomeLine } from "./InsightCard.tsx";
 

@@ -2,10 +2,10 @@
 // and how it went. Views: now, weekly review, monthly deep dive, experiments.
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/server.ts";
-import { todayIso } from "@/lib/metrics/dates.ts";
+import { todayIso } from "@/engine/metrics/dates.ts";
 import { TIME_ZONE } from "@/lib/env.ts";
 import { loadExperiments, loadInsightContext, loadResponses } from "@/lib/data/insights.ts";
-import { evaluate, experimentResult, monthlyReview, weeklyReview } from "@/lib/insights/engine.ts";
+import { evaluate, experimentResult, monthlyReview, weeklyReview } from "@/engine/insights/engine.ts";
 import { NowView, WeekView, MonthView, ExperimentsView } from "@/components/insights/InsightsViews.tsx";
 import { ForecastView } from "@/components/insights/ForecastView.tsx";
 import { loadPredictions } from "@/lib/data/predict.ts";

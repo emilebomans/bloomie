@@ -1,8 +1,8 @@
 // Small static chart for an insight card: bars or a line, with a target line
 // or a shaded normal band. Server-rendered, no interaction; the numbers are in
 // the card text and in the table view below it.
-import type { Chart } from "@/lib/insights/types.ts";
-import { fmtMeasure } from "@/lib/insights/format.ts";
+import type { Chart } from "@/engine/insights/types.ts";
+import { fmtMeasure } from "@/engine/insights/format.ts";
 
 const W = 320;
 const H = 84;

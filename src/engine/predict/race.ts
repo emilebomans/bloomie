@@ -8,7 +8,7 @@
 //     exponent 1.06 (Riegel, 1981).
 // The central prediction is the mean of the routes available; the range widens
 // with distance.
-import type { Effort } from "../analytics.ts";
+import type { Effort } from "../shared/analytics.ts";
 import { addDays } from "../metrics/dates.ts";
 import { paceText } from "../metrics/threshold.ts";
 

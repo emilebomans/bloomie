@@ -1,14 +1,15 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { addDays } from "../metrics/dates.ts";
-import { num } from "../format.ts";
-import { readinessFor } from "../metrics/readiness.ts";
-import { sportFamily } from "../sports.ts";
+import { addDays } from "../../engine/metrics/dates.ts";
+import { num } from "../../engine/shared/format.ts";
+import { readinessFor } from "../../engine/metrics/readiness.ts";
+import { sportFamily } from "../../engine/shared/sports.ts";
 import { latestZones } from "../data/zones.ts";
 import { activePlan, loadSessions, planZones, sessionWorkout, SESSION_COLS, type SessionRow } from "../data/plan.ts";
-import { signals } from "../plan/rules.ts";
-import { totals, type Workout } from "../plan/library.ts";
-import type { PlanWeek } from "../plan/generator.ts";
-import { workoutFor, type Change, type GuardSession, type GuardState } from "./guard.ts";
+import { signals } from "../../engine/plan/rules.ts";
+import { totals, type Workout } from "../../engine/plan/library.ts";
+import type { PlanWeek } from "../../engine/plan/generator.ts";
+import { applyPlanChange } from "../data/plan-changes.ts";
+import { workoutFor, type Change, type GuardSession, type GuardState } from "../../engine/guard/guard.ts";
 
 export async function guardState(db: SupabaseClient, today: string): Promise<GuardState> {
   const [sessions, plan, zones, health, load, logs, acts] = await Promise.all([
@@ -59,11 +60,10 @@ export function toGuard(s: SessionRow, z: ReturnType<typeof planZones>): GuardSe
 
 /** Writes an accepted change. The caller has already checked it with checkChange. */
 export async function applyChange(db: SupabaseClient, c: Change, z: ReturnType<typeof planZones>, note: string): Promise<void> {
-  const now = new Date().toISOString();
   if (c.kind === "add") {
     const w = workoutFor(c.workout_key) as Workout;
     const t = totals(w, z);
-    const { error } = await db.from("plan_sessions").insert({
+    await applyPlanChange(db, [{ op: "insert", table: "plan_sessions", rows: [{
       date: c.date,
       slot: c.slot ?? "single",
       session_type: w.type,
@@ -75,8 +75,7 @@ export async function applyChange(db: SupabaseClient, c: Change, z: ReturnType<t
       planned_tss: t.tss,
       created_by: "chat",
       reason: note,
-    });
-    if (error) throw new Error(error.message);
+    }] }], { source: "coach", reason: note });
     return;
   }
   const { data } = await db.from("plan_sessions").select(SESSION_COLS).eq("id", c.session_id).maybeSingle();
@@ -93,6 +92,5 @@ export async function applyChange(db: SupabaseClient, c: Change, z: ReturnType<t
   } else {
     patch = { status: "skipped", rule: "coach", reason: note };
   }
-  const { error } = await db.from("plan_sessions").update({ ...patch, updated_at: now }).eq("id", c.session_id);
-  if (error) throw new Error(error.message);
+  await applyPlanChange(db, [{ op: "update", table: "plan_sessions", id: c.session_id, patch }], { source: "coach", reason: note });
 }

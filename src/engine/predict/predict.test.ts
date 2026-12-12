@@ -5,7 +5,7 @@ import { MARATHON_M, bestEffortFor, csTime, predictRace, riegel, fmtRaceTime } f
 import { loadForecast, raceDayVerdict, trend } from "./forecast.ts";
 import { auc, buildRows, fitLogistic, riskReport, type RiskInputs } from "./risk.ts";
 import { calibrate } from "./lactate.ts";
-import type { Effort } from "../analytics.ts";
+import type { Effort } from "../shared/analytics.ts";
 
 const TODAY = "2026-12-12";
 

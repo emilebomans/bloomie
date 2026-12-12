@@ -1,11 +1,11 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { addDays } from "../metrics/dates.ts";
-import { num } from "../format.ts";
-import { sportFamily } from "../sports.ts";
+import { addDays } from "../../engine/metrics/dates.ts";
+import { num } from "../../engine/shared/format.ts";
+import { sportFamily } from "../../engine/shared/sports.ts";
 import { hrBands, latestZones } from "./zones.ts";
-import type { Ctx } from "../insights/types.ts";
-import { riskReport } from "../predict/risk.ts";
-import type { ExperimentRow, ResponseRow } from "../insights/engine.ts";
+import type { Ctx } from "../../engine/insights/types.ts";
+import { riskReport } from "../../engine/predict/risk.ts";
+import type { ExperimentRow, ResponseRow } from "../../engine/insights/engine.ts";
 
 /** Days of history loaded: the longest lookback (90 days) on top of the oldest "as of" date (90 days back). */
 export const HISTORY_DAYS = 200;

@@ -6,8 +6,8 @@
 // Pure functions of the context, so the engine can run them "as of" any day.
 import { addDays, daysBetween } from "../metrics/dates.ts";
 import { readinessFor, type HealthDay } from "../metrics/readiness.ts";
-import { intensitySplit } from "../intensity.ts";
-import { sportFamily } from "../sports.ts";
+import { intensitySplit } from "../shared/intensity.ts";
+import { sportFamily } from "../shared/sports.ts";
 import type { Act, AreaStatus, CheckOutput, Ctx, Day, Insight, Measure, Severity } from "./types.ts";
 
 // ---------- small helpers ----------

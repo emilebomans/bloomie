@@ -11,7 +11,7 @@
 //  - A week's planned running may not go past 110% of the plan's target for
 //    that week, or, without a plan, past 120% of your last 4 weeks plus 30 min.
 import { daysBetween } from "../metrics/dates.ts";
-import { mondayOf } from "../format.ts";
+import { mondayOf } from "../shared/format.ts";
 import { totals, workoutByKey, type PlanZones, type SessionType, type Workout } from "../plan/library.ts";
 import { REST } from "../plan/rules.ts";
 

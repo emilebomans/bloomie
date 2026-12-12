@@ -2,21 +2,21 @@
 // own signed-in client (row-level security). propose_change saves nothing: it
 // checks the change against the guard and hands it to you to accept.
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { addDays, daysBetween } from "../metrics/dates.ts";
-import { num } from "../format.ts";
-import { readinessFor } from "../metrics/readiness.ts";
+import { addDays, daysBetween } from "../../engine/metrics/dates.ts";
+import { num } from "../../engine/shared/format.ts";
+import { readinessFor } from "../../engine/metrics/readiness.ts";
 import { loadInsightContext, loadResponses } from "../data/insights.ts";
-import { evaluate } from "../insights/engine.ts";
+import { evaluate } from "../../engine/insights/engine.ts";
 import { loadPredictions } from "../data/predict.ts";
 import { activePlan, loadSessions, planZones, sessionWorkout } from "../data/plan.ts";
 import { latestZones } from "../data/zones.ts";
-import { LIBRARY } from "../plan/library.ts";
-import { blockLines } from "../plan/describe.ts";
-import { fmtRaceTime } from "../predict/race.ts";
-import { capFor, checkChange, type Change, type Check } from "./guard.ts";
+import { LIBRARY } from "../../engine/plan/library.ts";
+import { blockLines } from "../../engine/plan/describe.ts";
+import { fmtRaceTime } from "../../engine/predict/race.ts";
+import { capFor, checkChange, type Change, type Check } from "../../engine/guard/guard.ts";
 import { guardState } from "./state.ts";
-import { mondayOf } from "../format.ts";
-import type { Ctx } from "../insights/types.ts";
+import { mondayOf } from "../../engine/shared/format.ts";
+import type { Ctx } from "../../engine/insights/types.ts";
 
 export const TOOLS = [
   { name: "get_overview", description: "Today at a glance: readiness (HRV, resting HR, sleep), fitness/fatigue/form, zones, today's and tomorrow's planned sessions with any morning-rule change, the next race, and the top Insights gaps. Call this first.", input_schema: { type: "object", properties: {} } },

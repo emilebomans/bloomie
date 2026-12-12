@@ -64,10 +64,15 @@ export class CoachUnavailable extends Error {}
 const OPENAI_TOOLS = TOOLS.map((t) => ({ type: "function", function: { name: t.name, description: t.description, parameters: t.input_schema } }));
 
 /** Groq rejects fields it doesn't know (such as Gemini's thought signatures), so non-Gemini providers get plain messages. */
+/** Groq's free tier allows about 7,000 input tokens a minute, so tool results sent to it are cut much shorter. */
+const GROQ_TOOL_CHARS = 3000;
+
 function forProvider(p: Provider, messages: ChatMsg[]): ChatMsg[] {
   if (p.key === "gemini") return messages;
   return messages.map((m) =>
-    m.role === "assistant"
+    m.role === "tool"
+      ? { ...m, content: m.content.length > GROQ_TOOL_CHARS ? m.content.slice(0, GROQ_TOOL_CHARS) + "…(cut)" : m.content }
+      : m.role === "assistant"
       ? { role: "assistant", content: m.content ?? "", ...(m.tool_calls?.length ? { tool_calls: m.tool_calls.map((c) => ({ id: c.id, type: "function" as const, function: { name: c.function.name, arguments: c.function.arguments } })) } : {}) }
       : m,
   );
@@ -86,14 +91,14 @@ async function complete(list: Provider[], start: number, messages: ChatMsg[], fa
         body: JSON.stringify({ model: p.model, messages: forProvider(p, messages), tools: OPENAI_TOOLS, tool_choice: "auto", max_tokens: 1500, ...(p.extra ?? {}) }),
       });
       if (res.ok) return { body: (await res.json()) as Completion, index: i };
-      lastError = `${p.label} ${res.status}: ${(await res.text()).slice(0, 200)}`;
+      lastError = `${p.label} ${res.status}: ${(await res.text()).slice(0, 300)}`;
       // Bad requests won't get better elsewhere unless it's a limit or an outage; fall over anyway, they share a format.
     } catch (e) {
       lastError = `${p.label}: ${e instanceof Error ? e.message : String(e)}`;
     }
     fallbacks.push(lastError);
   }
-  throw new Error(`No coach provider answered. ${lastError}`);
+  throw new Error(`No coach provider answered. ${fallbacks.slice(-(list.length - start)).join(" | ") || lastError}`);
 }
 
 export async function coachTurn(db: SupabaseClient, today: string, history: Msg[], userText: string, list: Provider[] = providers()): Promise<CoachReply> {

@@ -6,8 +6,9 @@ import { createGarminClient, getAccessToken, type GarminClient } from "./garmin/
 import { mapActivity, mapDailySummaries, mapHrv, mapSleep, mergeHealth, records, type ActivityRow } from "./garmin/map.ts";
 import { extractFit, parseFit } from "./garmin/fit.ts";
 import { computeEstimates, isOutdoorRun, saveProfile } from "./thresholds.ts";
-import { loadSeries, sessionTss, type Thresholds } from "./metrics/load.ts";
-import { addDays } from "./metrics/dates.ts";
+import { loadSeries, sessionTss, thresholdsOn } from "../engine/metrics/load.ts";
+import { emitEvent } from "./data/events.ts";
+import { addDays } from "../engine/metrics/dates.ts";
 
 export type SyncOptions = {
   db: SupabaseClient;
@@ -87,25 +88,8 @@ export async function runSync(o: SyncOptions): Promise<SyncSummary> {
     if (!zones.length) {
       summary.warnings.push("No zones set yet, so TSS was skipped. Add your thresholds (README, step 6).");
     } else if (stored.length) {
-      const laps = (await selectAll(db, "laps", "activity_id, duration_s, distance_m, avg_hr", (q) =>
-        q.in("activity_id", stored.map((s) => s.id)),
-      )) as LapRow[];
-      for (const a of stored) {
-        const t = thresholdsFor(zones, a.local_date);
-        const r = sessionTss(
-          {
-            sport: a.sport,
-            durationS: Number(a.duration_s ?? 0),
-            distanceM: a.distance_m === null ? null : Number(a.distance_m),
-            avgHr: a.avg_hr === null ? null : Number(a.avg_hr),
-            gradeAdjustedSpeedMps: a.gap_speed_mps === null ? null : Number(a.gap_speed_mps),
-            laps: laps
-              .filter((l) => l.activity_id === a.id)
-              .map((l) => ({ durationS: Number(l.duration_s ?? 0), distanceM: nullableNum(l.distance_m), avgHr: nullableNum(l.avg_hr) })),
-          },
-          t,
-        );
-        must(await db.from("activities").update({ tss: r.tss, tss_method: r.method }).eq("id", a.id));
+      for (const r of await scoreActivities(db, stored, zones)) {
+        must(await db.from("activities").update({ tss: r.tss, tss_method: r.method }).eq("id", r.id));
       }
     }
 
@@ -129,21 +113,65 @@ export async function runSync(o: SyncOptions): Promise<SyncSummary> {
     await attempt(() => computeEstimates(db, userId, [o.to]), "threshold estimate", summary);
 
     must(await db.from("sync_runs").update({ finished_at: new Date().toISOString(), ok: true, summary }).eq("id", run.id));
+    await emitEvent(db, { type: "sync.run", source: "sync", entity: "sync_run", entityId: run.id, payload: { ok: true, activities: summary.activities, healthDays: summary.healthDays, warnings: summary.warnings.length } }, userId);
     return summary;
   } catch (e) {
     await db.from("sync_runs").update({ finished_at: new Date().toISOString(), ok: false, summary: { ...summary, error: errText(e) } }).eq("id", run.id);
+    await emitEvent(db, { type: "sync.run", source: "sync", entity: "sync_run", entityId: run.id, payload: { ok: false, error: errText(e) } }, userId);
     throw e;
   }
 }
 
-export async function rebuildDailyLoad(db: SupabaseClient, userId: string, through: string): Promise<number> {
-  const acts = (await selectAll(db, "activities", "local_date, tss", (q) => q.eq("user_id", userId))) as { local_date: string; tss: number | null }[];
-  if (!acts.length) return 0;
+/** Session load (TSS) for each activity, from its laps and the zones valid on its date. Writes nothing. */
+export async function scoreActivities(db: SupabaseClient, acts: StoredActivity[], zones: ZoneRow[]): Promise<{ id: number; tss: number | null; method: string | null }[]> {
+  if (!zones.length || !acts.length) return [];
+  const laps: LapRow[] = [];
+  for (let i = 0; i < acts.length; i += 200) {
+    const ids = acts.slice(i, i + 200).map((s) => s.id);
+    laps.push(...((await selectAll(db, "laps", "activity_id, duration_s, distance_m, avg_hr", (q) => q.in("activity_id", ids))) as LapRow[]));
+  }
+  const lapsBy = new Map<number, LapRow[]>();
+  for (const l of laps) lapsBy.set(l.activity_id, [...(lapsBy.get(l.activity_id) ?? []), l]);
+  return acts.map((a) => {
+    const r = sessionTss(
+      {
+        sport: a.sport,
+        durationS: Number(a.duration_s ?? 0),
+        distanceM: a.distance_m === null ? null : Number(a.distance_m),
+        avgHr: a.avg_hr === null ? null : Number(a.avg_hr),
+        gradeAdjustedSpeedMps: a.gap_speed_mps === null ? null : Number(a.gap_speed_mps),
+        laps: (lapsBy.get(a.id) ?? []).map((l) => ({ durationS: Number(l.duration_s ?? 0), distanceM: nullableNum(l.distance_m), avgHr: nullableNum(l.avg_hr) })),
+      },
+      thresholdsOn(zones, a.local_date),
+    );
+    return { id: a.id, tss: r.tss, method: r.method };
+  });
+}
+
+/** All activities with what scoreActivities needs, and the zones history. For the rebuild. */
+export async function loadScoringInput(db: SupabaseClient, userId: string): Promise<{ acts: (StoredActivity & { tss: number | null; tss_method: string | null })[]; zones: ZoneRow[] }> {
+  const acts = (await selectAll(db, "activities", "id, garmin_id, fit_path, sport, local_date, duration_s, distance_m, avg_hr, gap_speed_mps, tss, tss_method", (q) => q.eq("user_id", userId).order("id"))) as (StoredActivity & { tss: number | null; tss_method: string | null })[];
+  const zones = must(await db.from("zones").select("*").eq("user_id", userId).order("valid_from")) as ZoneRow[];
+  return { acts, zones };
+}
+
+/** Fitness, fatigue and form for every day from the first activity, from stored TSS. Writes nothing. */
+export async function computeDailyLoad(db: SupabaseClient, userId: string, through: string, tssOverride?: Map<number, number | null>) {
+  const acts = (await selectAll(db, "activities", "id, local_date, tss", (q) => q.eq("user_id", userId))) as { id: number; local_date: string; tss: number | null }[];
+  if (!acts.length) return [];
   const daily: Record<string, number> = {};
-  for (const a of acts) daily[a.local_date] = (daily[a.local_date] ?? 0) + Number(a.tss ?? 0);
+  for (const a of acts) {
+    const tss = tssOverride?.has(a.id) ? tssOverride.get(a.id) : a.tss;
+    daily[a.local_date] = (daily[a.local_date] ?? 0) + Number(tss ?? 0);
+  }
   const first = Object.keys(daily).sort()[0];
   const last = maxDate(through, Object.keys(daily).sort().at(-1) as string);
-  const series = loadSeries(daily, first, last).map((d) => ({ ...d, user_id: userId }));
+  return loadSeries(daily, first, last).map((d) => ({ ...d, user_id: userId }));
+}
+
+export async function rebuildDailyLoad(db: SupabaseClient, userId: string, through: string): Promise<number> {
+  const series = await computeDailyLoad(db, userId, through);
+  if (!series.length) return 0;
   for (let i = 0; i < series.length; i += 500) {
     must(await db.from("daily_load").upsert(series.slice(i, i + 500), { onConflict: "user_id,date" }));
   }
@@ -152,7 +180,7 @@ export async function rebuildDailyLoad(db: SupabaseClient, userId: string, throu
 
 // --- helpers ---------------------------------------------------------------
 
-type StoredActivity = {
+export type StoredActivity = {
   id: number;
   garmin_id: number;
   fit_path: string | null;
@@ -164,7 +192,7 @@ type StoredActivity = {
   gap_speed_mps: number | null;
 };
 type LapRow = { activity_id: number; duration_s: number | null; distance_m: number | null; avg_hr: number | null };
-type ZoneRow = { valid_from: string; lthr: number; resting_hr: number; threshold_pace_s_per_km: number | null };
+export type ZoneRow = { valid_from: string; lthr: number; resting_hr: number; threshold_pace_s_per_km: number | null };
 
 async function fetchActivities(garmin: GarminClient, from: string, to: string): Promise<Record<string, unknown>[]> {
   const out: Record<string, unknown>[] = [];
@@ -176,11 +204,6 @@ async function fetchActivities(garmin: GarminClient, from: string, to: string): 
   return out;
 }
 
-function thresholdsFor(zones: ZoneRow[], date: string): Thresholds {
-  const z = [...zones].reverse().find((r) => r.valid_from <= date) ?? zones[0];
-  const pace = z.threshold_pace_s_per_km === null ? null : Number(z.threshold_pace_s_per_km);
-  return { lthr: Number(z.lthr), restingHr: Number(z.resting_hr), thresholdSpeedMps: pace ? 1000 / pace : null };
-}
 
 // Supabase returns at most 1000 rows per request, so page through.
 async function selectAll(

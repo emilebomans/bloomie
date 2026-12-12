@@ -2,9 +2,10 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server.ts";
-import { addDays, todayIso } from "@/lib/metrics/dates.ts";
+import { emitEvent } from "@/lib/data/events.ts";
+import { addDays, todayIso } from "@/engine/metrics/dates.ts";
 import { TIME_ZONE } from "@/lib/env.ts";
-import { EXPERIMENT_METRICS, EXPERIMENT_TEMPLATES } from "@/lib/insights/engine.ts";
+import { EXPERIMENT_METRICS, EXPERIMENT_TEMPLATES } from "@/engine/insights/engine.ts";
 
 const RESPONSES = ["will_do", "not_now", "not_relevant", "did_it"];
 const KEY = /^[a-z]+\.[a-z_]+$/;
@@ -33,6 +34,7 @@ export async function respond(formData: FormData) {
     responded_on: todayIso(TIME_ZONE),
   });
   if (error) throw new Error(`Could not save: ${error.message}`);
+  await emitEvent(db, { type: "insight.answered", source: "you", entity: "insight", entityId: key, payload: { response, constraints, severity: severity >= 1 && severity <= 3 ? severity : null, metric_value: metricValue } });
   revalidatePath("/insights");
   revalidatePath("/");
   redirect(`/insights?saved=${encodeURIComponent(key)}#${key.replace(".", "-")}`);
@@ -64,6 +66,7 @@ export async function startExperiment(formData: FormData) {
     status: "running",
   });
   if (error) throw new Error(`Could not save: ${error.message}`);
+  await emitEvent(db, { type: "experiment.started", source: "you", entity: "experiment", payload: { template: t ? t.key : "custom", title, start_date: start, days, metrics } });
   revalidatePath("/insights");
   redirect("/insights?view=experiments");
 }
@@ -78,6 +81,7 @@ export async function endExperiment(formData: FormData) {
     .update({ status, notes: String(formData.get("notes") ?? "").trim().slice(0, 2000) || null })
     .eq("id", id);
   if (error) throw new Error(`Could not save: ${error.message}`);
+  await emitEvent(db, { type: "experiment.ended", source: "you", entity: "experiment", entityId: id, payload: { status } });
   revalidatePath("/insights");
   redirect("/insights?view=experiments");
 }

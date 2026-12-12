@@ -8,8 +8,8 @@
 import { createAdminClient } from "../src/lib/supabase/admin.ts";
 import { requireEnv, TIME_ZONE } from "../src/lib/env.ts";
 import { backfillProfiles, computeEstimates } from "../src/lib/thresholds.ts";
-import { paceText } from "../src/lib/metrics/threshold.ts";
-import { addDays, todayIso } from "../src/lib/metrics/dates.ts";
+import { paceText } from "../src/engine/metrics/threshold.ts";
+import { addDays, todayIso } from "../src/engine/metrics/dates.ts";
 
 const args = process.argv.slice(2);
 const argValue = (name: string) => (args.includes(name) ? args[args.indexOf(name) + 1] : undefined);

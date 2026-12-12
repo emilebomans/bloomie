@@ -1,12 +1,12 @@
 import Link from "next/link";
-import { addDays, daysBetween } from "@/lib/metrics/dates.ts";
-import { fmtDayShort, fmtKm } from "@/lib/format.ts";
-import { paceText } from "@/lib/metrics/threshold.ts";
-import type { DailyLoad } from "@/lib/metrics/load.ts";
-import { fmtRaceTime, type Prediction } from "@/lib/predict/race.ts";
-import { daysUntilOutside, type Trend } from "@/lib/predict/forecast.ts";
-import { DEFAULT_CS_LT2 } from "@/lib/predict/lactate.ts";
-import { MIN_DAYS, MIN_EVENTS } from "@/lib/predict/risk.ts";
+import { addDays, daysBetween } from "@/engine/metrics/dates.ts";
+import { fmtDayShort, fmtKm } from "@/engine/shared/format.ts";
+import { paceText } from "@/engine/metrics/threshold.ts";
+import type { DailyLoad } from "@/engine/metrics/load.ts";
+import { fmtRaceTime, type Prediction } from "@/engine/predict/race.ts";
+import { daysUntilOutside, type Trend } from "@/engine/predict/forecast.ts";
+import { DEFAULT_CS_LT2 } from "@/engine/predict/lactate.ts";
+import { MIN_DAYS, MIN_EVENTS } from "@/engine/predict/risk.ts";
 import type { Predictions } from "@/lib/data/predict.ts";
 import { MiniChart } from "./MiniChart.tsx";
 

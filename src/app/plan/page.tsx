@@ -1,21 +1,21 @@
 // Plan: events, goals and the annual training plan.
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/server.ts";
-import { addDays, daysBetween, todayIso } from "@/lib/metrics/dates.ts";
+import { addDays, daysBetween, todayIso } from "@/engine/metrics/dates.ts";
 import { TIME_ZONE } from "@/lib/env.ts";
-import { fmtDayLong, fmtDayShort, fmtDuration, fmtKm, num } from "@/lib/format.ts";
-import { sportFamily } from "@/lib/sports.ts";
+import { fmtDayLong, fmtDayShort, fmtDuration, fmtKm, num } from "@/engine/shared/format.ts";
+import { sportFamily } from "@/engine/shared/sports.ts";
 import { latestZones } from "@/lib/data/zones.ts";
 import { activePlan, loadSessions, planZones, sessionWorkout } from "@/lib/data/plan.ts";
 import { loadInsightContext } from "@/lib/data/insights.ts";
-import { asOf, runChecks } from "@/lib/insights/checks.ts";
-import { fmtMeasure } from "@/lib/insights/format.ts";
-import { GOAL_DEFAULTS, goalProgress, type GoalRow } from "@/lib/plan/goals.ts";
-import { TEMPLATES, phaseLabel, type PlanWeek } from "@/lib/plan/generator.ts";
+import { asOf, runChecks } from "@/engine/insights/checks.ts";
+import { fmtMeasure } from "@/engine/insights/format.ts";
+import { GOAL_DEFAULTS, goalProgress, type GoalRow } from "@/engine/plan/goals.ts";
+import { TEMPLATES, phaseLabel, type PlanWeek } from "@/engine/plan/generator.ts";
 import { AtpChart, type AtpWeek } from "@/components/plan/AtpChart.tsx";
 import { FitLink } from "@/components/plan/WorkoutDetail.tsx";
 import { loadEfforts } from "@/lib/data/peaks.ts";
-import { fmtRaceTime, predictRace } from "@/lib/predict/race.ts";
+import { fmtRaceTime, predictRace } from "@/engine/predict/race.ts";
 import { archivePlan, createEvent, createGoal, createPlan, deleteEvent, setGoalStatus } from "./actions.ts";
 
 export const dynamic = "force-dynamic";

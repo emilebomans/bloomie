@@ -15,7 +15,7 @@ Bloomie estimates your threshold every day from the runs you already do, with no
 
 ## Method
 
-### 1. Per-run effort profile (`src/lib/metrics/efforts.ts`)
+### 1. Per-run effort profile (`src/engine/metrics/efforts.ts`)
 
 From each outdoor run's .FIT records, resampled to 1 Hz:
 
@@ -24,7 +24,7 @@ From each outdoor run's .FIT records, resampled to 1 Hz:
 
 Treadmill runs are left out: their speed comes from the watch's own estimate rather than GPS.
 
-### 2. Critical speed (`src/lib/metrics/threshold.ts`)
+### 2. Critical speed (`src/engine/metrics/threshold.ts`)
 
 For the 16 weeks up to each date, take the best effort at 3, 4, 5, 6, 8, 10, 12 and 15 min, and fit the linear distance–time model D = D′ + CS·t.
 

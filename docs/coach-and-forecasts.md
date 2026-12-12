@@ -26,7 +26,7 @@ Code: `src/lib/coach/`, page `/coach`.
 
 ## Forecasts (Sprint 7)
 
-Code: `src/lib/predict/`. Shown under Insights → Forecast, and read by the coach.
+Code: `src/engine/predict/`. Shown under Insights → Forecast, and read by the coach.
 
 ### Race predictions (`race.ts`)
 

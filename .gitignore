@@ -9,3 +9,6 @@ next-env.d.ts
 .vercel/
 .DS_Store
 .harness/
+
+# Replay-test fixture: your own training history, kept on your Mac only
+test/fixtures/

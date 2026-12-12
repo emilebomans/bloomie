@@ -4,7 +4,7 @@
 
 import { getAccessToken, GARMIN_BASE_URL } from "../src/lib/garmin/client.ts";
 import { requireEnv, TIME_ZONE } from "../src/lib/env.ts";
-import { addDays, todayIso } from "../src/lib/metrics/dates.ts";
+import { addDays, todayIso } from "../src/engine/metrics/dates.ts";
 
 const token = await getAccessToken(requireEnv("GARMIN_PERSONAL_API_KEY"));
 const to = todayIso(TIME_ZONE);

@@ -1,11 +1,11 @@
 import Link from "next/link";
-import { addDays } from "@/lib/metrics/dates.ts";
-import { fmtDuration, fmtHours, fmtKm, fmtMonth, mondayOf, num } from "@/lib/format.ts";
-import { FAMILY_LABEL, sportFamily, type SportFamily } from "@/lib/sports.ts";
-import { addSplit, intensitySplit, type Split } from "@/lib/intensity.ts";
+import { addDays } from "@/engine/metrics/dates.ts";
+import { fmtDuration, fmtHours, fmtKm, fmtMonth, mondayOf, num } from "@/engine/shared/format.ts";
+import { FAMILY_LABEL, sportFamily, type SportFamily } from "@/engine/shared/sports.ts";
+import { addSplit, intensitySplit, type Split } from "@/engine/shared/intensity.ts";
 import { Ribbon } from "@/components/Ribbon.tsx";
 import type { SessionRow } from "@/lib/data/plan.ts";
-import { COMPLIANCE_LABEL, type Compliance, type Match } from "@/lib/plan/compliance.ts";
+import { COMPLIANCE_LABEL, type Compliance, type Match } from "@/engine/plan/compliance.ts";
 
 export type Act = {
   id: number;
@@ -36,11 +36,13 @@ export type CalendarData = {
   sessions?: SessionRow[];
   byPlan?: Map<number, Match>;
   byAct?: Map<number, Match>;
+  /** Shown under the header, e.g. recent plan changes with Undo. */
+  top?: React.ReactNode;
 };
 
 const SHOWN: Compliance[] = ["done", "partial", "off", "missed"];
 
-export function CalendarView({ monthStart, today, activities, laps, health, load, bands, sessions = [], byPlan = new Map(), byAct = new Map() }: CalendarData) {
+export function CalendarView({ monthStart, today, activities, laps, health, load, bands, sessions = [], byPlan = new Map(), byAct = new Map(), top }: CalendarData) {
   const nextMonth = addDays(monthStart, 32).slice(0, 7);
   const prevMonth = addDays(monthStart, -1).slice(0, 7);
   const monthEnd = addDays(`${nextMonth}-01`, -1);
@@ -67,6 +69,7 @@ export function CalendarView({ monthStart, today, activities, laps, health, load
           <Link className="button quiet" href={`/calendar?m=${nextMonth}`} aria-label="Next month">Next</Link>
         </div>
       </div>
+      {top ? <div style={{ marginBottom: 12 }}>{top}</div> : null}
       <div className="legend" style={{ marginBottom: 12 }}>
         <span><i style={{ background: "var(--easy)" }} />Easy, under {bands.lt1} bpm</span>
         <span><i style={{ background: "var(--threshold)" }} />Threshold, {bands.lt1} to {bands.lthr} bpm</span>
