@@ -3,6 +3,7 @@ import { LineChart } from "@/components/viz/LineChart.tsx";
 import { StackedBars } from "@/components/viz/StackedBars.tsx";
 import { rampRates, type LoadRow } from "@/engine/shared/analytics.ts";
 import { addDays } from "@/engine/metrics/dates.ts";
+import { FAMILY_LABEL, type SportFamily } from "@/engine/shared/sports.ts";
 import { fmtDayShort, fmtPace, mondayOf, num } from "@/engine/shared/format.ts";
 
 export const RANGES = [
@@ -23,11 +24,33 @@ export type Estimate = {
   hr_at_12kmh: number | null;
 };
 export type Lactate = { measured_at: string; mmol: number; pace_s_per_km: number | null; hr: number | null; activity_id: number | null };
+export type Vo2Point = { date: string; sport: "run" | "bike"; value: number };
 
 const short = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "2-digit", timeZone: "UTC" });
 const lab = (d: string) => short.format(new Date(`${d}T00:00:00Z`));
 
-export function PerformanceView({ range, today, load, estimates, lactate }: { range: string; today: string; load: LoadRow[]; estimates: Estimate[]; lactate: Lactate[] }) {
+export function PerformanceView({
+  range,
+  today,
+  load,
+  estimates,
+  lactate,
+  sport = null,
+  sports = [],
+  vo2 = [],
+  vVo2 = { mps: null, date: null },
+}: {
+  range: string;
+  today: string;
+  load: LoadRow[];
+  estimates: Estimate[];
+  lactate: Lactate[];
+  sport?: SportFamily | null;
+  sports?: SportFamily[];
+  vo2?: Vo2Point[];
+  vVo2?: { mps: number | null; date: string | null };
+}) {
+  const sq = sport ? `&sport=${sport}` : "";
   const r = RANGES.find((x) => x.key === range) ?? RANGES[2];
   const from = r.days === null ? load[0]?.date ?? today : addDays(today, -r.days + 1);
   const rows = load.filter((l) => l.date >= from && l.date <= today);
@@ -59,9 +82,17 @@ export function PerformanceView({ range, today, load, estimates, lactate }: { ra
 
       <nav className="filters" aria-label="Date range">
         {RANGES.map((x) => (
-          <Link key={x.key} href={`/performance?range=${x.key}`} aria-current={x.key === r.key ? "true" : undefined}>{x.label}</Link>
+          <Link key={x.key} href={`/performance?range=${x.key}${sq}`} aria-current={x.key === r.key ? "true" : undefined}>{x.label}</Link>
         ))}
       </nav>
+      {sports.length > 1 ? (
+        <nav className="filters" aria-label="Sport">
+          <Link href={`/performance?range=${r.key}`} aria-current={!sport ? "true" : undefined}>All sports</Link>
+          {sports.map((f) => (
+            <Link key={f} href={`/performance?range=${r.key}&sport=${f}`} aria-current={sport === f ? "true" : undefined}>{FAMILY_LABEL[f]}</Link>
+          ))}
+        </nav>
+      ) : null}
 
       <div className="tiles" style={{ marginBottom: 16 }}>
         <Tile k="Fitness (CTL)" v={lastRow ? Math.round(Number(lastRow.ctl)) : null} d={ramps[0].change !== null ? `${signed(ramps[0].change)} this week` : ""} />
@@ -74,7 +105,7 @@ export function PerformanceView({ range, today, load, estimates, lactate }: { ra
       <p className="small muted" style={{ marginTop: -6 }}>Change is the rise or fall in fitness over that period. A rise of 3 to 5 a week is a steady build; more than 8 risks overload.</p>
 
       <section className="panel">
-        <div className="chart-head"><h3>Fitness, fatigue and form</h3></div>
+        <div className="chart-head"><h3>Fitness, fatigue and form{sport ? `: ${FAMILY_LABEL[sport]}` : ""}</h3>{sport ? <span className="small muted">{FAMILY_LABEL[sport]} sessions only, unweighted</span> : <span className="small muted">All sports; strength counts 30% toward fitness</span>}</div>
         <LineChart
           title="Fitness, fatigue and form"
           x={rows.map((l) => lab(l.date))}
@@ -89,6 +120,31 @@ export function PerformanceView({ range, today, load, estimates, lactate }: { ra
         />
         <div className="chart-head" style={{ marginTop: 18 }}><h3>{weeklyTss ? "Training load per week (TSS)" : "Training load per day (TSS)"}</h3></div>
         <StackedBars title="Training load" x={tssX} series={[{ key: "tss", label: "TSS", color: "var(--fitness)", values: tssV }]} height={150} unit="int" />
+      </section>
+
+      <h2>VO2max</h2>
+      <section className="panel">
+        <p className="small muted" style={{ marginTop: 0 }}>
+          Garmin&apos;s VO2max estimate after each run or ride. Speed at VO2max is your best 6-minute average in the last 120 days, about how long that pace can be held.
+          {vVo2.mps ? <> Now: <strong>{fmtPace(vVo2.mps)}/km</strong> ({(vVo2.mps * 3.6).toFixed(1)} km/h), from {fmtDayShort(String(vVo2.date))}.</> : " No 6-minute effort in the last 120 days."}
+        </p>
+        {vo2.filter((p) => p.date >= from).length >= 2 ? (
+          <LineChart
+            title="Garmin VO2max"
+            x={[...new Set(vo2.filter((p) => p.date >= from).map((p) => p.date))].map((d) => lab(d))}
+            series={(["run", "bike"] as const)
+              .filter((s) => vo2.some((p) => p.sport === s && p.date >= from))
+              .map((s) => {
+                const dates = [...new Set(vo2.filter((p) => p.date >= from).map((p) => p.date))];
+                const by = new Map(vo2.filter((p) => p.sport === s).map((p) => [p.date, Number(p.value)]));
+                return { key: s, label: s === "run" ? "Run" : "Bike", color: s === "run" ? "var(--fitness)" : "var(--threshold)", values: dates.map((d) => by.get(d) ?? null) };
+              })}
+            unit="int"
+            height={170}
+          />
+        ) : (
+          <p className="small muted">The VO2max chart fills in once the sync or Settings → Sports → Score every activity again has stored the readings.</p>
+        )}
       </section>
 
       <h2>Threshold tracker</h2>

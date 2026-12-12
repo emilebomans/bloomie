@@ -51,9 +51,11 @@ export type ActivityData = {
   action: (formData: FormData) => void | Promise<void>;
   medals?: { category: string; window: string; rank: 1 | 2 | 3 }[];
   planned?: { s: SessionRow; z: PlanZones; match: Match };
+  /** How this session's load was worked out, with the override menu. */
+  loadPanel?: React.ReactNode;
 };
 
-export function ActivityView({ a, laps, log, lactate, shoes, bands, stream, saved, action, medals = [], planned }: ActivityData) {
+export function ActivityView({ a, laps, log, lactate, shoes, bands, stream, saved, action, medals = [], planned, loadPanel }: ActivityData) {
   const split: Split = intensitySplit(laps, bands.lthr, bands.lt1);
   const fam = sportFamily(a.sport);
   const isRun = fam === "run";
@@ -113,6 +115,8 @@ export function ActivityView({ a, laps, log, lactate, shoes, bands, stream, save
               {power ? <Stat k="Average power" v={fmtNum(power)} unit="W" /> : null}
               {isRun && a.cadence ? <Stat k="Cadence" v={fmtNum(num(a.cadence))} unit="spm" /> : null}
             </div>
+
+            {loadPanel}
 
             {planned ? <PlannedVsCompleted p={planned} a={a} /> : null}
 

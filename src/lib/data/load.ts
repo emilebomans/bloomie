@@ -4,7 +4,7 @@
 // and the activity page.
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { ZoneHistoryRow } from "../../engine/metrics/load.ts";
-import { scoreSession, type LoadMethod, type Score } from "../../engine/load/score.ts";
+import { availableMethods, scoreSession, type LoadMethod, type Score, type ScoreInput } from "../../engine/load/score.ts";
 import { sportThresholdsOn, type SportProfileRow } from "../../engine/load/profiles.ts";
 import { loadByFamily, type FamilyLoad } from "../../engine/load/series.ts";
 import type { DailyLoad } from "../../engine/metrics/load.ts";
@@ -12,7 +12,7 @@ import { sportFamily } from "../../engine/shared/sports.ts";
 
 /** What scoring needs from an activity row. */
 export const SCORE_COLS =
-  "id, sport, local_date, duration_s, distance_m, avg_hr, gap_speed_mps, tss, tss_method, load_override, np:raw->>normPower, moving:raw->>movingDuration, vo2:raw->>vO2MaxValue";
+  "id, sport, local_date, duration_s, distance_m, avg_hr, gap_speed_mps, tss, tss_method, load_override, np:raw->>normPower, moving:moving_s, vo2:raw->>vO2MaxValue";
 
 export type ScoreRow = {
   id: number;
@@ -77,24 +77,40 @@ export async function scoreActivities(db: SupabaseClient, acts: ScoreRow[], ctx:
   const lapsBy = new Map<number, Lap[]>();
   for (const l of laps) lapsBy.set(l.activity_id, [...(lapsBy.get(l.activity_id) ?? []), l]);
   return acts.map((a) => {
-    const np = n(a.np);
-    const s = scoreSession(
-      {
-        sport: a.sport,
-        durationS: Number(a.duration_s ?? 0),
-        distanceM: n(a.distance_m),
-        avgHr: n(a.avg_hr),
-        gradeAdjustedSpeedMps: n(a.gap_speed_mps),
-        laps: (lapsBy.get(a.id) ?? []).map((l) => ({ durationS: Number(l.duration_s ?? 0), distanceM: n(l.distance_m), avgHr: n(l.avg_hr) })),
-        movingS: n(a.moving),
-        normalizedPowerW: np,
-        rpe: rpe.get(a.id) ?? null,
-      },
-      sportThresholdsOn(ctx.zones, ctx.profiles, a.local_date),
-      a.load_override,
-    );
-    return { ...s, id: a.id, normalizedPowerW: np };
+    const input = toInput(a, lapsBy.get(a.id) ?? [], rpe.get(a.id) ?? null);
+    const s = scoreSession(input, sportThresholdsOn(ctx.zones, ctx.profiles, a.local_date), a.load_override);
+    return { ...s, id: a.id, normalizedPowerW: input.normalizedPowerW ?? null };
   });
+}
+
+type LapIn = { duration_s: number | null; distance_m: number | null; avg_hr: number | null };
+function toInput(a: ScoreRow, laps: LapIn[], rpe: number | null): ScoreInput {
+  return {
+    sport: a.sport,
+    durationS: Number(a.duration_s ?? 0),
+    distanceM: n(a.distance_m),
+    avgHr: n(a.avg_hr),
+    gradeAdjustedSpeedMps: n(a.gap_speed_mps),
+    laps: laps.map((l) => ({ durationS: Number(l.duration_s ?? 0), distanceM: n(l.distance_m), avgHr: n(l.avg_hr) })),
+    movingS: n(a.moving),
+    normalizedPowerW: n(a.np),
+    rpe,
+  };
+}
+
+export type LoadExplanation = { auto: Score; current: Score; available: LoadMethod[]; override: LoadMethod | null; thresholds: ReturnType<typeof sportThresholdsOn> };
+
+/** For the activity page: what the automatic method gives, what's used, and which methods the data allows. */
+export async function explainLoad(db: SupabaseClient, userId: string, id: number): Promise<LoadExplanation | null> {
+  const [[a], ctx] = await Promise.all([loadScoreRows(db, userId, [id]), loadThresholdContext(db, userId)]);
+  if (!a || !ctx.zones.length) return null;
+  const [laps, log] = await Promise.all([
+    db.from("laps").select("duration_s, distance_m, avg_hr").eq("activity_id", id),
+    db.from("workout_logs").select("rpe").eq("activity_id", id).maybeSingle(),
+  ]);
+  const input = toInput(a, (laps.data ?? []) as LapIn[], n((log.data as { rpe: number | null } | null)?.rpe));
+  const t = sportThresholdsOn(ctx.zones, ctx.profiles, a.local_date);
+  return { auto: scoreSession(input, t, null), current: scoreSession(input, t, a.load_override), available: availableMethods(input, t), override: a.load_override, thresholds: t };
 }
 
 export async function writeScores(db: SupabaseClient, results: ScoreResult[]): Promise<void> {
