@@ -4,15 +4,16 @@ import { createClient } from "@/lib/supabase/server.ts";
 import { systemHealth, REQUIRED_KEYS } from "@/lib/health.ts";
 import { FLAGS, getFlags, type FlagName } from "@/lib/data/settings.ts";
 import { recentEvents } from "@/lib/data/events.ts";
-import { toggleFlag } from "../actions.ts";
+import { saveTrainingPlace, toggleFlag } from "../actions.ts";
+import { trainingPlace } from "@/lib/weather.ts";
 import { SOURCE_LABEL, when } from "@/components/plan/PlanChanges.tsx";
 
 export const dynamic = "force-dynamic";
 
-export default async function SystemPage({ searchParams }: { searchParams: Promise<{ saved?: string }> }) {
-  const { saved } = await searchParams;
+export default async function SystemPage({ searchParams }: { searchParams: Promise<{ saved?: string; error?: string }> }) {
+  const { saved, error } = await searchParams;
   const db = await createClient();
-  const [health, flags, events] = await Promise.all([systemHealth(db), getFlags(db), recentEvents(db, 25)]);
+  const [health, flags, events, place] = await Promise.all([systemHealth(db), getFlags(db), recentEvents(db, 25), trainingPlace(db)]);
   const required = new Set<string>(REQUIRED_KEYS);
   return (
     <main className="narrow">
@@ -84,6 +85,19 @@ export default async function SystemPage({ searchParams }: { searchParams: Promi
             </form>
           </div>
         ))}
+      </section>
+
+      <section className="panel" aria-label="Training place">
+        <h3>Where and when you train</h3>
+        <p className="small muted">For heat-adjusted pace targets: the forecast at this place and hour, from Open-Meteo.</p>
+        {error === "place" ? <p className="notice warn">Check the coordinates and hour.</p> : null}
+        <form action={saveTrainingPlace} className="row" style={{ gap: 8 }}>
+          <label className="small">Place <input name="name" defaultValue={place.name} style={{ width: 110 }} /></label>
+          <label className="small">Latitude <input name="lat" inputMode="decimal" defaultValue={place.lat} style={{ width: 80 }} /></label>
+          <label className="small">Longitude <input name="lon" inputMode="decimal" defaultValue={place.lon} style={{ width: 80 }} /></label>
+          <label className="small">Usual hour <input name="hour" type="number" min={0} max={23} defaultValue={place.hour} style={{ width: 56 }} /></label>
+          <button type="submit" className="small-btn">Save</button>
+        </form>
       </section>
 
       <section className="panel" aria-label="Activity log">

@@ -32,6 +32,8 @@ export type MorningInputs = {
   tsb: number | null;
   illness: boolean;
   pain: boolean;
+  /** From the morning check-in, e.g. "you feel exhausted". */
+  extraFlags?: string[];
 };
 
 export type Adjustment = { id: number; changed: boolean; rule: string | null; reason: string | null; type: SessionType; workout: Workout };
@@ -51,6 +53,7 @@ export function signals(i: MorningInputs): { strong: boolean; flags: string[] } 
     flags.push(`${Math.floor(m / 60)} h ${String(m % 60).padStart(2, "0")} of sleep`);
   }
   if (i.tsb !== null && i.tsb < -30) flags.push(`form at ${Math.round(i.tsb)}`);
+  flags.push(...(i.extraFlags ?? []));
   return { strong: hrvToday && hrvWeek, flags };
 }
 

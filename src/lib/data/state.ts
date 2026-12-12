@@ -5,6 +5,7 @@ import { buildAthleteState, ENGINE_VERSION, isStale, type AthleteState, type Sta
 import { dailyLine, evaluate } from "../../engine/insights/engine.ts";
 import { loadInsightContext, loadResponses } from "./insights.ts";
 import { latestZones } from "./zones.ts";
+import type { BodySpot } from "../../engine/plan/adapt.ts";
 
 const num = (v: unknown) => (v === null || v === undefined || v === "" ? null : Number(v));
 
@@ -12,13 +13,15 @@ const num = (v: unknown) => (v === null || v === undefined || v === "" ? null : 
 export async function loadStateInput(db: SupabaseClient, date: string, userId?: string): Promise<StateInput> {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const own = (q: any) => (userId ? q.eq("user_id", userId) : q);
-  const [load, health, sessions, race, thr, zones] = await Promise.all([
+  const [load, health, sessions, race, thr, zones, recent, log] = await Promise.all([
     own(db.from("daily_load").select("date, ctl, atl, tsb, ramp7").lte("date", date)).order("date", { ascending: false }).limit(1),
     own(db.from("daily_health").select("date, hrv_ms, resting_hr, sleep_h").gte("date", addDays(date, -61)).lte("date", date)).order("date"),
     own(db.from("plan_sessions").select("id, date, title, session_type, status, planned_duration_s, planned_tss").gte("date", date).lte("date", addDays(date, 1))).order("date"),
     own(db.from("events").select("name, date, priority").gte("date", date)).order("priority").order("date").limit(1),
     own(db.from("threshold_estimates").select("date, quality, cs_mps, lt2_mps, lthr").lte("date", date).neq("quality", "none")).order("date", { ascending: false }).limit(1),
     userId ? own(db.from("zones").select("lthr, lt1_hr, resting_hr, threshold_pace_s_per_km").lte("valid_from", date)).order("valid_from", { ascending: false }).limit(1) : null,
+    own(db.from("daily_load").select("date, tss").gte("date", addDays(date, -27)).lte("date", date)),
+    own(db.from("daily_log").select("sleep_quality, fatigue, soreness, stress, mood, illness, pain, body_map, checked_in_at").eq("date", date)).maybeSingle(),
   ]);
   let evaluation: StateInput["evaluation"] = null;
   let daily: StateInput["daily"] = null;
@@ -33,8 +36,23 @@ export async function loadStateInput(db: SupabaseClient, date: string, userId?: 
   const l = load.data?.[0] as { ctl: number; atl: number; tsb: number; ramp7: number | null } | undefined;
   const z = userId ? (zones?.data?.[0] as Record<string, unknown> | undefined) : ((await latestZones(db)) as unknown as Record<string, unknown> | null) ?? undefined;
   const t = thr.data?.[0] as Record<string, unknown> | undefined;
+  const c = log.data as Record<string, unknown> | null;
   return {
     date,
+    recentLoad: ((recent.data ?? []) as { date: string; tss: number }[]).map((r) => ({ date: String(r.date), tss: Number(r.tss) })),
+    checkin: c
+      ? {
+          sleepQuality: num(c.sleep_quality),
+          fatigue: num(c.fatigue),
+          soreness: num(c.soreness),
+          stress: num(c.stress),
+          mood: num(c.mood),
+          illness: !!c.illness,
+          pain: !!c.pain,
+          bodyMap: Array.isArray(c.body_map) ? (c.body_map as BodySpot[]) : [],
+          at: (c.checked_in_at as string | null) ?? null,
+        }
+      : null,
     load: l ? { ctl: Number(l.ctl), atl: Number(l.atl), tsb: Number(l.tsb), ramp7: num(l.ramp7) } : null,
     health: ((health.data ?? []) as { date: string; hrv_ms: unknown; resting_hr: unknown; sleep_h: unknown }[]).map((h) => ({ date: String(h.date), hrvMs: num(h.hrv_ms), restingHr: num(h.resting_hr), sleepH: num(h.sleep_h) })),
     sessions: ((sessions.data ?? []) as Record<string, unknown>[]).map(
@@ -54,6 +72,10 @@ export async function writeAthleteState(db: SupabaseClient, date: string, userId
     .from("athlete_state")
     .upsert({ ...(userId ? { user_id: userId } : {}), date, state, engine_version: ENGINE_VERSION, built_at: new Date().toISOString() }, { onConflict: "user_id,date" });
   if (error) console.error(`athlete_state: ${error.message}`);
+  const r = await db
+    .from("readiness_daily")
+    .upsert({ ...(userId ? { user_id: userId } : {}), date, score: state.score.score, color: state.score.color, parts: state.score.parts, checked_in: state.score.checkedIn, built_at: new Date().toISOString() }, { onConflict: "user_id,date" });
+  if (r.error) console.error(`readiness_daily: ${r.error.message}`);
   return state;
 }
 

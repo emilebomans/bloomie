@@ -4,6 +4,7 @@ import { runSync } from "./sync.ts";
 import { addDays, todayIso } from "../engine/metrics/dates.ts";
 import { applyMorningRules } from "./data/plan.ts";
 import { writeAthleteState } from "./data/state.ts";
+import { storeWeather } from "./weather.ts";
 
 /** The daily job: re-pulls the last few days so late uploads and edits are caught, then runs the morning rules on today's plan. */
 export async function syncRecent(days = 3) {
@@ -17,6 +18,12 @@ export async function syncRecent(days = 3) {
     if (morning.waiting) summary.warnings.push("Morning rules waiting for last night's HRV and sleep");
   } catch (e) {
     summary.warnings.push(`Morning rules failed: ${e instanceof Error ? e.message : String(e)}`);
+  }
+  // The forecast for today's and tomorrow's training hour, for heat-adjusted pace targets.
+  try {
+    await storeWeather(db, to, TIME_ZONE, userId);
+  } catch (e) {
+    summary.warnings.push(`Weather: ${e instanceof Error ? e.message : String(e)}`);
   }
   // Today's snapshot, built once everything above is in.
   try {

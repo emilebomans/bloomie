@@ -10,6 +10,8 @@ import { generatePlan, TEMPLATES, type PlanSettings, type TemplateKey } from "@/
 import { totals, workoutByKey } from "@/engine/plan/library.ts";
 import { GOAL_DEFAULTS } from "@/engine/plan/goals.ts";
 import { emitEvent } from "@/lib/data/events.ts";
+import { checkChange } from "@/engine/guard/guard.ts";
+import { guardState } from "@/lib/coach/state.ts";
 import { applyPlanChange, undoPlanChange, type PlanOp } from "@/lib/data/plan-changes.ts";
 
 const ISO = /^\d{4}-\d{2}-\d{2}$/;
@@ -194,6 +196,12 @@ export async function addWorkout(f: FormData) {
   const z = planZones(await latestZones(db));
   const t = totals(w, z);
   const slot = ["am", "pm", "single"].includes(str(f, "slot", 6)) ? str(f, "slot", 6) : "single";
+  // The same safety checks as the coach's proposals, for anything from today on.
+  const today = todayIso(TIME_ZONE);
+  if (date >= today) {
+    const check = checkChange({ kind: "add", date, workout_key: w.key, slot: slot as "am" | "pm" | "single", reason: "Added by you" }, await guardState(db, today));
+    if (!check.ok) redirect(`/calendar?m=${date.slice(0, 7)}&blocked=${encodeURIComponent(check.problems.join(" ").slice(0, 400))}`);
+  }
   await applyPlanChange(db, [{ op: "insert", table: "plan_sessions", rows: [{
     date,
     slot,

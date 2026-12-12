@@ -16,6 +16,8 @@ import { loadExperiments } from "@/lib/data/insights.ts";
 import { getAthleteState } from "@/lib/data/state.ts";
 import { getFlags } from "@/lib/data/settings.ts";
 import { systemHealth } from "@/lib/health.ts";
+import { ReadinessCard } from "@/components/ReadinessCard.tsx";
+import { heatFor } from "@/lib/weather.ts";
 import { SEVERITY } from "@/components/insights/InsightCard.tsx";
 import { applyMorningRules, loadSessions, planZones } from "@/lib/data/plan.ts";
 import { matchPlan } from "@/engine/plan/compliance.ts";
@@ -37,7 +39,8 @@ async function syncNow() {
 
 type ActivityRow = { id: number; local_date: string; name: string | null; sport: string; duration_s: number | null; distance_m: number | null; tss: number | null };
 
-export default async function Today() {
+export default async function Today({ searchParams }: { searchParams: Promise<{ checkin?: string; changed?: string; adapted?: string; kind?: string }> }) {
+  const q = await searchParams;
   const supabase = await createClient();
   const today = todayIso(TIME_ZONE);
 
@@ -86,10 +89,10 @@ export default async function Today() {
   }
   // Readiness, load and the insight line come from today's snapshot (rebuilt if anything changed since).
   const state = await getAthleteState(supabase, today);
-  const r = state.readiness;
   // Insights: at most one line, only when something is urgent or new today.
   const line = state.insights.daily;
   const tomorrow = addDays(today, 1);
+  const [heatToday, heatTomorrow] = await Promise.all([heatFor(supabase, today, today, TIME_ZONE), heatFor(supabase, tomorrow, today, TIME_ZONE)]);
   const [planned, todayActs, nextEvent, changes] = await Promise.all([
     loadSessions(supabase, today, tomorrow),
     supabase.from("activities").select("id, local_date, sport, duration_s, tss").eq("local_date", today),
@@ -148,13 +151,18 @@ export default async function Today() {
         </p>
       ) : null}
 
+      {q.checkin ? <p className="notice" role="status" style={{ marginBottom: 12 }}>Checked in.{q.changed ? ` ${q.changed} session${q.changed === "1" ? "" : "s"} eased; see the plan below, and Undo if you disagree.` : ""}</p> : null}
+      {q.adapted !== undefined ? <p className="notice" role="status" style={{ marginBottom: 12 }}>{q.adapted === "0" ? "Nothing in the plan needed changing." : `${q.adapted} session${q.adapted === "1" ? "" : "s"} eased. Each shows why on its day; Undo is under Recent plan changes.`}</p> : null}
+
+      <ReadinessCard state={state} today={today} />
+
       <section className="panel" aria-label="Today's plan">
         <div className="chart-head">
           <h3>Plan</h3>
           {ev ? <span className="small muted">{ev.name} in {daysBetween(today, ev.date) >= 14 ? `${Math.floor(daysBetween(today, ev.date) / 7)} weeks` : `${daysBetween(today, ev.date)} days`}</span> : null}
         </div>
         {todayPlan.length ? (
-          todayPlan.map((x) => <SessionCard key={x.id} s={x} z={pz} match={todayMatch.get(x.id)} />)
+          todayPlan.map((x) => <SessionCard key={x.id} s={x} z={pz} match={todayMatch.get(x.id)} heat={heatToday} />)
         ) : (
           <p className="muted small" style={{ margin: 0 }}>Nothing planned today. <Link href="/plan">Plan</Link></p>
         )}
@@ -164,22 +172,13 @@ export default async function Today() {
         {tomorrowPlan.length ? (
           <div style={{ marginTop: 14 }}>
             <p className="small muted" style={{ margin: "0 0 4px" }}>Tomorrow</p>
-            {tomorrowPlan.map((x) => <SessionCard key={x.id} s={x} z={pz} compact />)}
+            {heatTomorrow?.note && tomorrowPlan.some((x) => x.session_type !== "rest") ? <p className="small muted heat-note" style={{ margin: "0 0 6px" }}>Tomorrow at {String(heatTomorrow.hour).padStart(2, "0")}:00: {heatTomorrow.note}</p> : null}
+            {tomorrowPlan.map((x) => <SessionCard key={x.id} s={x} z={pz} compact heat={heatTomorrow} />)}
           </div>
         ) : null}
       </section>
 
       <PlanChanges changes={changes} back="/" />
-
-      <section className="panel" aria-label="Readiness">
-        <h3>Recovery</h3>
-        <div className="stats">
-          <Card title="HRV" unit="ms" value={r.hrv.value} note={r.hrv.bandLow !== null ? `normal ${r.hrv.bandLow} to ${r.hrv.bandHigh}` : "needs 14 nights"} warn={r.hrv.status === "below"} />
-          <Card title="Resting HR" unit="bpm" value={r.restingHr.value} note={r.restingHr.delta !== null ? `${signed(r.restingHr.delta)} vs 30-day` : ""} warn={r.flags.includes("rhr_elevated")} />
-          <Card title="Sleep" unit="h" value={r.sleepH} note="" warn={r.flags.includes("short_sleep")} />
-        </div>
-        <p className="small" style={{ marginTop: 12, marginBottom: 0 }}><Link href={`/metrics/${today}`}>Log how you feel today</Link></p>
-      </section>
 
       <section className="panel" aria-label="Training load">
         <h3>Training load</h3>
