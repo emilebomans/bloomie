@@ -30,6 +30,24 @@ export async function saveProfile(
   return profile;
 }
 
+/** The effort profile of every outdoor run with a stored .FIT file, computed from the file. Writes nothing. */
+export async function computeAllProfiles(db: SupabaseClient, userId: string, log: (m: string) => void = () => {}): Promise<{ activityId: number; localDate: string; sport: string; profile: EffortProfile }[]> {
+  const runs = (await pageAll(db, "activities", "id, local_date, sport, fit_path", (q) =>
+    q.eq("user_id", userId).in("sport", OUTDOOR_RUN_SPORTS).not("fit_path", "is", null),
+  )) as { id: number; local_date: string; sport: string; fit_path: string }[];
+  const out: { activityId: number; localDate: string; sport: string; profile: EffortProfile }[] = [];
+  for (const r of runs) {
+    const { data, error } = await db.storage.from("fit-files").download(r.fit_path);
+    if (error || !data) {
+      log(`  skip ${r.local_date}: ${error?.message ?? "no file"}`);
+      continue;
+    }
+    out.push({ activityId: r.id, localDate: r.local_date, sport: r.sport, profile: effortProfile(parseFit(new Uint8Array(await data.arrayBuffer())).records) });
+    if (out.length % 25 === 0) log(`  ${out.length} run profiles computed`);
+  }
+  return out;
+}
+
 /** Profiles for runs that have a stored .FIT file but no profile yet (files from before this feature). */
 export async function backfillProfiles(db: SupabaseClient, userId: string, log: (m: string) => void = () => {}): Promise<number> {
   const runs = (await pageAll(db, "activities", "id, local_date, sport, fit_path", (q) =>
@@ -54,7 +72,7 @@ export async function backfillProfiles(db: SupabaseClient, userId: string, log: 
 }
 
 /** Computes and stores the estimate for each date. Loads the data once. */
-export async function computeEstimates(db: SupabaseClient, userId: string, dates: string[]): Promise<ThresholdEstimate[]> {
+export async function computeEstimates(db: SupabaseClient, userId: string, dates: string[], opts: { write?: boolean; profiles?: ProfileInput[] } = {}): Promise<ThresholdEstimate[]> {
   if (!dates.length) return [];
   const sorted = [...dates].sort();
   const from = addDays(sorted[0], -CS_WINDOW_DAYS);
@@ -63,9 +81,9 @@ export async function computeEstimates(db: SupabaseClient, userId: string, dates
   const profiles = (await pageAll(db, "activity_profiles", "local_date, sport, best, segments", (q) =>
     q.eq("user_id", userId).gte("local_date", from).lte("local_date", to),
   )) as { local_date: string; sport: string; best: EffortProfile["best"]; segments: EffortProfile["segments"] }[];
-  const runs: ProfileInput[] = profiles
-    .filter((p) => isOutdoorRun(p.sport))
-    .map((p) => ({ date: p.local_date, profile: { best: p.best, segments: p.segments } }));
+  const runs: ProfileInput[] =
+    opts.profiles ??
+    profiles.filter((p) => isOutdoorRun(p.sport)).map((p) => ({ date: p.local_date, profile: { best: p.best, segments: p.segments } }));
 
   const vo2Rows = (await pageAll(db, "activities", "local_date, vo2:raw->>vO2MaxValue", (q) =>
     q.eq("user_id", userId).gte("local_date", from).lte("local_date", to).not("raw->>vO2MaxValue", "is", null),
@@ -76,6 +94,7 @@ export async function computeEstimates(db: SupabaseClient, userId: string, dates
     const latestVo2 = vo2Rows.filter((v) => v.local_date <= date && v.local_date > addDays(date, -CS_WINDOW_DAYS)).sort((a, b) => (a.local_date < b.local_date ? 1 : -1))[0];
     const e = estimateThreshold({ date, runs, vo2max: latestVo2?.vo2 ? Number(latestVo2.vo2) : null });
     out.push(e);
+    if (opts.write === false) continue;
     const { error } = await db.from("threshold_estimates").upsert(
       {
         user_id: userId,
@@ -101,7 +120,7 @@ export async function computeEstimates(db: SupabaseClient, userId: string, dates
   return out;
 }
 
-async function pageAll(db: SupabaseClient, table: string, columns: string, filter: (q: any) => any): Promise<unknown[]> {
+export async function pageAll(db: SupabaseClient, table: string, columns: string, filter: (q: any) => any): Promise<unknown[]> {
   const out: unknown[] = [];
   for (let from = 0; ; from += 1000) {
     const { data, error } = await filter(db.from(table).select(columns)).range(from, from + 999);

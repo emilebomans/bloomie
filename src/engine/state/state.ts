@@ -1,0 +1,67 @@
+// One snapshot of the athlete for a day: fitness, readiness, the plan, the
+// top insights and the next race. Pages, the coach and (later) the summaries
+// all read it, so they never disagree. Pure: src/lib/data/state.ts loads the
+// inputs and stores the result in athlete_state.
+
+import { readinessFor, type HealthDay, type Readiness } from "../metrics/readiness.ts";
+import { daysBetween } from "../metrics/dates.ts";
+import type { Evaluation } from "../insights/engine.ts";
+import type { Severity } from "../insights/types.ts";
+
+/** Bump when the shape or the calculation changes: stored snapshots with an older version are rebuilt. */
+export const ENGINE_VERSION = 1;
+
+export type StateSession = { id: number; date: string; title: string; type: string; status: string; seconds: number | null; tss: number | null };
+export type StateInsight = { key: string; title: string; severity: Severity; action: string };
+
+export type AthleteState = {
+  date: string;
+  engineVersion: number;
+  load: { ctl: number; atl: number; tsb: number; ramp7: number | null } | null;
+  readiness: Readiness;
+  plan: { today: StateSession[]; tomorrow: StateSession[] };
+  insights: { daily: StateInsight | null; top: StateInsight[] };
+  nextRace: { name: string; date: string; priority: string; daysTo: number } | null;
+  zones: { lthr: number | null; lt1Hr: number | null; restingHr: number | null; thresholdPaceSPerKm: number | null } | null;
+  threshold: { date: string; quality: string; csMps: number | null; lt2Mps: number | null; lthr: number | null } | null;
+};
+
+export type StateInput = {
+  date: string;
+  load: { ctl: number; atl: number; tsb: number; ramp7: number | null } | null;
+  health: HealthDay[];
+  sessions: StateSession[];
+  evaluation: Pick<Evaluation, "cards"> | null;
+  daily: StateInsight | null;
+  nextRace: { name: string; date: string; priority: string } | null;
+  zones: AthleteState["zones"];
+  threshold: AthleteState["threshold"];
+};
+
+const r1 = (v: number | null) => (v === null || !Number.isFinite(v) ? null : Math.round(v * 10) / 10);
+
+export function buildAthleteState(i: StateInput): AthleteState {
+  const tomorrow = new Date(Date.parse(`${i.date}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
+  const top = (i.evaluation?.cards ?? [])
+    .filter((c) => c.state === "open" || c.state === "working")
+    .slice(0, 3)
+    .map((c) => ({ key: c.key, title: c.title, severity: c.severity, action: c.chosenAction }));
+  return {
+    date: i.date,
+    engineVersion: ENGINE_VERSION,
+    load: i.load ? { ctl: r1(i.load.ctl) ?? 0, atl: r1(i.load.atl) ?? 0, tsb: r1(i.load.tsb) ?? 0, ramp7: r1(i.load.ramp7) } : null,
+    readiness: readinessFor(i.date, i.health),
+    plan: { today: i.sessions.filter((s) => s.date === i.date), tomorrow: i.sessions.filter((s) => s.date === tomorrow) },
+    insights: { daily: i.daily, top },
+    nextRace: i.nextRace ? { ...i.nextRace, daysTo: daysBetween(i.date, i.nextRace.date) } : null,
+    zones: i.zones,
+    threshold: i.threshold,
+  };
+}
+
+/** A stored snapshot is stale when it's from an older engine, or anything happened after it was built (a sync, a log, a plan change). */
+export function isStale(row: { engine_version: number; built_at: string } | null, lastChangeAt: string | null): boolean {
+  if (!row) return true;
+  if (row.engine_version !== ENGINE_VERSION) return true;
+  return lastChangeAt !== null && Date.parse(lastChangeAt) > Date.parse(row.built_at);
+}

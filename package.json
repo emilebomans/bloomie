@@ -15,7 +15,9 @@
     "test": "node --test \"src/**/*.test.ts\"",
     "backfill": "node --env-file=.env.local scripts/backfill.ts",
     "probe": "node --env-file=.env.local scripts/probe-garmin.ts",
-    "thresholds": "node --env-file=.env.local scripts/thresholds.ts"
+    "thresholds": "node --env-file=.env.local scripts/thresholds.ts",
+    "rebuild": "node --env-file=.env.local scripts/rebuild.ts",
+    "fixture": "node --env-file=.env.local scripts/fixture.ts"
   },
   "dependencies": {
     "@fontsource-variable/archivo": "^5.3.1",

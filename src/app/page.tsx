@@ -4,7 +4,6 @@ import Link from "next/link";
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server.ts";
 import { syncRecent } from "@/lib/sync-recent.ts";
-import { readinessFor, type HealthDay } from "@/engine/metrics/readiness.ts";
 import { addDays, daysBetween, todayIso } from "@/engine/metrics/dates.ts";
 import { TIME_ZONE } from "@/lib/env.ts";
 import { DISTANCE_PEAKS, DURATION_PEAKS, PEAK_WINDOWS, rampRates, top3, type LoadRow as AnalyticsLoad } from "@/engine/shared/analytics.ts";
@@ -13,8 +12,8 @@ import { hrBands, latestZones } from "@/lib/data/zones.ts";
 import { intensitySplit, addSplit } from "@/engine/shared/intensity.ts";
 import { fmtDayShort, fmtDuration, fmtHours, mondayOf } from "@/engine/shared/format.ts";
 import { Ribbon } from "@/components/Ribbon.tsx";
-import { loadExperiments, loadInsightContext, loadResponses } from "@/lib/data/insights.ts";
-import { dailyLine, evaluate } from "@/engine/insights/engine.ts";
+import { loadExperiments } from "@/lib/data/insights.ts";
+import { getAthleteState } from "@/lib/data/state.ts";
 import { SEVERITY } from "@/components/insights/InsightCard.tsx";
 import { applyMorningRules, loadSessions, planZones } from "@/lib/data/plan.ts";
 import { matchPlan } from "@/engine/plan/compliance.ts";
@@ -34,17 +33,13 @@ async function syncNow() {
   revalidatePath("/");
 }
 
-type HealthRow = { date: string; hrv_ms: number | null; resting_hr: number | null; sleep_h: number | null };
-type LoadRow = { date: string; ctl: number; atl: number; tsb: number; ramp7: number | null };
 type ActivityRow = { id: number; local_date: string; name: string | null; sport: string; duration_s: number | null; distance_m: number | null; tss: number | null };
 
 export default async function Today() {
   const supabase = await createClient();
   const today = todayIso(TIME_ZONE);
 
-  const [health, load, activities, lastSync] = await Promise.all([
-    supabase.from("daily_health").select("date, hrv_ms, resting_hr, sleep_h").gte("date", addDays(today, -61)).order("date"),
-    supabase.from("daily_load").select("date, ctl, atl, tsb, ramp7").lte("date", today).order("date", { ascending: false }).limit(1),
+  const [activities, lastSync] = await Promise.all([
     supabase.from("activities").select("id, local_date, name, sport, duration_s, distance_m, tss").order("start_time", { ascending: false }).limit(7),
     supabase.from("sync_runs").select("finished_at, ok").order("started_at", { ascending: false }).limit(1),
   ]);
@@ -76,17 +71,7 @@ export default async function Today() {
     }
   }
 
-  const history: HealthDay[] = ((health.data ?? []) as HealthRow[]).map((h) => ({
-    date: h.date,
-    hrvMs: num(h.hrv_ms),
-    restingHr: num(h.resting_hr),
-    sleepH: num(h.sleep_h),
-  }));
-  const r = readinessFor(today, history);
-
-  // Insights: at most one line, only when something is urgent or new today.
-  const [ictx, responses, experiments] = await Promise.all([loadInsightContext(supabase, today), loadResponses(supabase), loadExperiments(supabase)]);
-  const line = dailyLine(evaluate(ictx, responses));
+  const experiments = await loadExperiments(supabase);
   const isSunday = new Date(`${today}T00:00:00Z`).getUTCDay() === 0;
   const running = experiments.find((e) => e.status === "running" && e.start_date <= today);
   // Plan: the morning rules run in the 05:30 sync; this catches a late night's data.
@@ -96,6 +81,11 @@ export default async function Today() {
   } catch {
     morning = null;
   }
+  // Readiness, load and the insight line come from today's snapshot (rebuilt if anything changed since).
+  const state = await getAthleteState(supabase, today);
+  const r = state.readiness;
+  // Insights: at most one line, only when something is urgent or new today.
+  const line = state.insights.daily;
   const tomorrow = addDays(today, 1);
   const [planned, todayActs, nextEvent, changes] = await Promise.all([
     loadSessions(supabase, today, tomorrow),
@@ -112,7 +102,7 @@ export default async function Today() {
     today,
   ).byPlan;
   const ev = (nextEvent.data?.[0] ?? null) as { name: string; date: string; priority: string } | null;
-  const l = (load.data?.[0] ?? null) as LoadRow | null;
+  const l = state.load;
   const sync = lastSync.data?.[0] as { finished_at: string | null; ok: boolean | null } | undefined;
 
   return (
@@ -135,7 +125,7 @@ export default async function Today() {
             <strong>{SEVERITY[line.severity]}: {line.title}</strong>
             <Link href={`/insights#${line.key.replace(".", "-")}`} className="small">See why</Link>
           </div>
-          <p className="small" style={{ margin: "4px 0 0" }}>{line.chosenAction}</p>
+          <p className="small" style={{ margin: "4px 0 0" }}>{line.action}</p>
         </section>
       ) : null}
       {isSunday || running ? (
@@ -244,10 +234,6 @@ function Card(p: { title: string; unit: string; value: number | null; note: stri
       <div className="small muted">{p.note}</div>
     </div>
   );
-}
-
-function num(v: unknown): number | null {
-  return v === null || v === undefined ? null : Number(v);
 }
 
 function signed(n: number): string {
