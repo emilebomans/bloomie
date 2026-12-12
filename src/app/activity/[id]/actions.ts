@@ -3,6 +3,10 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server.ts";
 import { emitEvent } from "@/lib/data/events.ts";
+import { rescoreActivity } from "@/lib/data/load.ts";
+import { LOAD_METHODS, type LoadMethod } from "@/engine/load/score.ts";
+import { todayIso } from "@/engine/metrics/dates.ts";
+import { TIME_ZONE } from "@/lib/env.ts";
 
 const intOrNull = (v: FormDataEntryValue | null, lo: number, hi: number) => {
   const n = Number(v);
@@ -60,6 +64,28 @@ export async function saveWorkoutLog(formData: FormData) {
   }
 
   await emitEvent(db, { type: "workout.logged", source: "you", entity: "activity", entityId: id, payload: { feel: intOrNull(formData.get("feel"), 1, 5), rpe: intOrNull(formData.get("rpe"), 1, 10), tags, lactate_readings: readings.length } });
+  // An RPE can change the load (sRPE), so score it again.
+  const { data: me } = await db.auth.getUser();
+  if (me.user) await rescoreActivity(db, me.user.id, id, todayIso(TIME_ZONE));
   revalidatePath(`/activity/${id}`);
   redirect(`/activity/${id}?saved=1`);
+}
+
+/** Choose the load method for one activity, or go back to automatic. */
+export async function setLoadOverride(formData: FormData) {
+  const id = Number(formData.get("activity_id"));
+  const m = String(formData.get("method") ?? "auto");
+  if (!Number.isInteger(id)) throw new Error("Missing activity");
+  const method: LoadMethod | null = m === "auto" ? null : m === "none" || (LOAD_METHODS as string[]).includes(m) ? (m as LoadMethod) : null;
+  const db = await createClient();
+  const { data: me } = await db.auth.getUser();
+  if (!me.user) redirect("/login");
+  const { error } = await db.from("activities").update({ load_override: method }).eq("id", id);
+  if (error) throw new Error(`Could not save: ${error.message}`);
+  const r = await rescoreActivity(db, me.user.id, id, todayIso(TIME_ZONE));
+  await emitEvent(db, { type: "load.override", source: "you", entity: "activity", entityId: id, payload: { method, tss: r?.tss ?? null, used: r?.method ?? null } });
+  revalidatePath(`/activity/${id}`);
+  revalidatePath("/performance");
+  revalidatePath("/");
+  redirect(`/activity/${id}`);
 }

@@ -11,6 +11,8 @@ import { todayIso } from "@/engine/metrics/dates.ts";
 import { TIME_ZONE } from "@/lib/env.ts";
 import { loadSessions, planZones } from "@/lib/data/plan.ts";
 import { matchPlan } from "@/engine/plan/compliance.ts";
+import { explainLoad } from "@/lib/data/load.ts";
+import { LoadMethodPanel } from "@/components/LoadMethod.tsx";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 30;
@@ -50,6 +52,8 @@ export default async function ActivityPage({ params, searchParams }: { params: P
     todayIso(TIME_ZONE),
   ).byAct.get(a.id);
   const plannedSession = m ? daySessions.find((x) => x.id === m.planId) : undefined;
+  const { data: me } = await db.auth.getUser();
+  const load = me.user ? await explainLoad(db, me.user.id, a.id).catch(() => null) : null;
 
   return (
     <ActivityView
@@ -63,6 +67,7 @@ export default async function ActivityPage({ params, searchParams }: { params: P
       saved={Boolean(saved)}
       action={saveWorkoutLog}
       planned={plannedSession && m ? { s: plannedSession, z: planZones(zones), match: m } : undefined}
+      loadPanel={load ? <LoadMethodPanel id={a.id} sport={a.sport} e={load} /> : null}
       medals={medalsFor(a.id, efforts, [...DISTANCE_PEAKS, ...DURATION_PEAKS], todayIso(TIME_ZONE))}
     />
   );

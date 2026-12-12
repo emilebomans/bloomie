@@ -4,6 +4,7 @@ import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server.ts";
 import { emitEvent } from "@/lib/data/events.ts";
 import { FLAGS, setFlag, type FlagName } from "@/lib/data/settings.ts";
+import { rescoreAll } from "@/lib/data/load.ts";
 import { todayIso } from "@/engine/metrics/dates.ts";
 import { TIME_ZONE } from "@/lib/env.ts";
 
@@ -76,4 +77,45 @@ export async function toggleFlag(formData: FormData) {
   revalidatePath("/settings/system");
   revalidatePath("/");
   redirect("/settings/system?saved=flags");
+}
+
+/** Bike or swim thresholds from today. Old rows stay, so past load keeps its thresholds; then every activity is scored again. */
+export async function saveSportProfile(formData: FormData) {
+  const sport = String(formData.get("sport") ?? "");
+  if (sport !== "bike" && sport !== "swim") throw new Error("Unknown sport");
+  const css = String(formData.get("css") ?? "").trim();
+  const cssS = /^\d{1,2}:\d{2}$/.test(css) ? Number(css.split(":")[0]) * 60 + Number(css.split(":")[1]) : intIn(css, 50, 300);
+  const row = {
+    sport,
+    valid_from: todayIso(TIME_ZONE),
+    lthr: intIn(formData.get("lthr"), 80, 220),
+    ftp_w: sport === "bike" ? intIn(formData.get("ftp"), 50, 600) : null,
+    css_s_per_100m: sport === "swim" && cssS && cssS >= 50 && cssS <= 300 ? cssS : null,
+    source: formData.get("source") === "estimate" ? "estimate" : "you",
+    notes: String(formData.get("notes") ?? "").trim().slice(0, 500) || null,
+  };
+  if (!row.lthr && !row.ftp_w && !row.css_s_per_100m) redirect("/settings/sports?error=empty");
+  const db = await createClient();
+  const { data: me } = await db.auth.getUser();
+  if (!me.user) redirect("/login");
+  const { error } = await db.from("sport_profiles").upsert(row, { onConflict: "user_id,sport,valid_from" });
+  if (error) throw new Error(`Could not save: ${error.message}`);
+  const r = await rescoreAll(db, me.user.id, todayIso(TIME_ZONE));
+  await emitEvent(db, { type: "sport_profile.saved", source: "you", entity: "sport_profile", entityId: `${sport}:${row.valid_from}`, payload: { ...row, rescored: r.changed } });
+  revalidatePath("/settings/sports");
+  revalidatePath("/performance");
+  redirect(`/settings/sports?saved=${sport}&changed=${r.changed}`);
+}
+
+/** Score every activity again with today's methods and thresholds, and rebuild fitness per sport. */
+export async function recalculateLoad() {
+  const db = await createClient();
+  const { data: me } = await db.auth.getUser();
+  if (!me.user) redirect("/login");
+  const r = await rescoreAll(db, me.user.id, todayIso(TIME_ZONE));
+  await emitEvent(db, { type: "load.recalculated", source: "you", payload: r });
+  revalidatePath("/settings/sports");
+  revalidatePath("/performance");
+  revalidatePath("/");
+  redirect(`/settings/sports?saved=load&changed=${r.changed}&acts=${r.activities}`);
 }

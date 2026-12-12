@@ -41,7 +41,10 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
     <main className="narrow">
       <div className="page-head">
         <h1>Settings</h1>
-        <Link href="/settings/system" className="button quiet">System</Link>
+        <div className="row" style={{ gap: 6 }}>
+          <Link href="/settings/sports" className="button quiet">Sports</Link>
+          <Link href="/settings/system" className="button quiet">System</Link>
+        </div>
       </div>
       {error ? <p className="notice warn" role="alert">{error === "zones" ? "Threshold HR and resting HR are both needed." : "Give the shoes a name."}</p> : null}
 
