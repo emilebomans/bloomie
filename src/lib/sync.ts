@@ -7,6 +7,7 @@ import { mapActivity, mapDailySummaries, mapHrv, mapSleep, mergeHealth, records,
 import { extractFit, parseFit } from "./garmin/fit.ts";
 import { computeEstimates, isOutdoorRun, saveProfile } from "./thresholds.ts";
 import { loadSeries, sessionTss, type Thresholds } from "../engine/metrics/load.ts";
+import { emitEvent } from "./data/events.ts";
 import { addDays } from "../engine/metrics/dates.ts";
 
 export type SyncOptions = {
@@ -129,9 +130,11 @@ export async function runSync(o: SyncOptions): Promise<SyncSummary> {
     await attempt(() => computeEstimates(db, userId, [o.to]), "threshold estimate", summary);
 
     must(await db.from("sync_runs").update({ finished_at: new Date().toISOString(), ok: true, summary }).eq("id", run.id));
+    await emitEvent(db, { type: "sync.run", source: "sync", entity: "sync_run", entityId: run.id, payload: { ok: true, activities: summary.activities, healthDays: summary.healthDays, warnings: summary.warnings.length } }, userId);
     return summary;
   } catch (e) {
     await db.from("sync_runs").update({ finished_at: new Date().toISOString(), ok: false, summary: { ...summary, error: errText(e) } }).eq("id", run.id);
+    await emitEvent(db, { type: "sync.run", source: "sync", entity: "sync_run", entityId: run.id, payload: { ok: false, error: errText(e) } }, userId);
     throw e;
   }
 }

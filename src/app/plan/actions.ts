@@ -9,6 +9,7 @@ import { planZones, SESSION_COLS, type SessionRow } from "@/lib/data/plan.ts";
 import { generatePlan, TEMPLATES, type PlanSettings, type TemplateKey } from "@/engine/plan/generator.ts";
 import { totals, workoutByKey } from "@/engine/plan/library.ts";
 import { GOAL_DEFAULTS } from "@/engine/plan/goals.ts";
+import { emitEvent } from "@/lib/data/events.ts";
 import { applyPlanChange, undoPlanChange, type PlanOp } from "@/lib/data/plan-changes.ts";
 
 const ISO = /^\d{4}-\d{2}-\d{2}$/;
@@ -54,13 +55,16 @@ export async function createEvent(f: FormData) {
     notes: str(f, "notes", 1000) || null,
   });
   if (error) throw new Error(`Could not save the event: ${error.message}`);
+  await emitEvent(db, { type: "race.added", source: "you", entity: "race", payload: { name, date, km: km > 0 ? km : null } });
   done("/plan", "#events");
 }
 
 export async function deleteEvent(f: FormData) {
   const db = await createClient();
-  const { error } = await db.from("events").delete().eq("id", int(f, "id", 1, Number.MAX_SAFE_INTEGER, 0));
+  const id = int(f, "id", 1, Number.MAX_SAFE_INTEGER, 0);
+  const { error } = await db.from("events").delete().eq("id", id);
   if (error) throw new Error(error.message);
+  await emitEvent(db, { type: "race.removed", source: "you", entity: "race", entityId: id });
   done("/plan", "#events");
 }
 
@@ -77,6 +81,7 @@ export async function createGoal(f: FormData) {
   if (!row.title) redirect("/plan?error=goal#goals");
   const { error } = await db.from("goals").insert(row);
   if (error) throw new Error(`Could not save the goal: ${error.message}`);
+  await emitEvent(db, { type: "goal.added", source: "you", entity: "goal", payload: { ...row } });
   const back = str(f, "back", 40);
   done(back === "insights" ? "/insights" : "/plan", back === "insights" ? `#${key.replace(".", "-")}` : "#goals");
 }
@@ -85,8 +90,10 @@ export async function setGoalStatus(f: FormData) {
   const status = str(f, "status", 10);
   if (!["active", "done", "dropped"].includes(status)) throw new Error("Bad status");
   const db = await createClient();
-  const { error } = await db.from("goals").update({ status }).eq("id", int(f, "id", 1, Number.MAX_SAFE_INTEGER, 0));
+  const id = int(f, "id", 1, Number.MAX_SAFE_INTEGER, 0);
+  const { error } = await db.from("goals").update({ status }).eq("id", id);
   if (error) throw new Error(error.message);
+  await emitEvent(db, { type: `goal.${status}`, source: "you", entity: "goal", entityId: id });
   done("/plan", "#goals");
 }
 

@@ -2,6 +2,7 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server.ts";
+import { emitEvent } from "@/lib/data/events.ts";
 import { todayIso } from "@/engine/metrics/dates.ts";
 import { TIME_ZONE } from "@/lib/env.ts";
 
@@ -35,6 +36,7 @@ export async function saveZones(formData: FormData) {
     { onConflict: "user_id,valid_from" },
   );
   if (error) throw new Error(`Could not save zones: ${error.message}`);
+  await emitEvent(db, { type: "zones.saved", source: "you", entity: "zones", entityId: todayIso(TIME_ZONE), payload: { lthr, resting_hr: resting } });
   revalidatePath("/settings");
   redirect("/settings?saved=zones");
 }
@@ -46,6 +48,7 @@ export async function addShoe(formData: FormData) {
   const db = await createClient();
   const { error } = await db.from("shoes").insert({ name, start_km: Math.max(0, startKm) });
   if (error) throw new Error(`Could not add shoes: ${error.message}`);
+  await emitEvent(db, { type: "shoe.added", source: "you", entity: "shoe", payload: { name } });
   revalidatePath("/settings");
   redirect("/settings?saved=shoes");
 }
@@ -56,6 +59,7 @@ export async function toggleShoe(formData: FormData) {
   const db = await createClient();
   const { error } = await db.from("shoes").update({ retired: !retired }).eq("id", id);
   if (error) throw new Error(`Could not update shoes: ${error.message}`);
+  await emitEvent(db, { type: retired ? "shoe.unretired" : "shoe.retired", source: "you", entity: "shoe", entityId: id });
   revalidatePath("/settings");
   redirect("/settings?saved=shoes");
 }
