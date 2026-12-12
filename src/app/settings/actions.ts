@@ -2,7 +2,7 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server.ts";
-import { todayIso } from "@/lib/metrics/dates.ts";
+import { todayIso } from "@/engine/metrics/dates.ts";
 import { TIME_ZONE } from "@/lib/env.ts";
 
 function paceToSeconds(v: string): number | null {

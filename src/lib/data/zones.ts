@@ -1,5 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { lt1HrOrDefault } from "../intensity.ts";
+import { lt1HrOrDefault } from "../../engine/shared/intensity.ts";
 
 export type ZoneRow = {
   id: number;

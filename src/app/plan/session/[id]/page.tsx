@@ -1,12 +1,12 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { createClient } from "@/lib/supabase/server.ts";
-import { todayIso } from "@/lib/metrics/dates.ts";
+import { todayIso } from "@/engine/metrics/dates.ts";
 import { TIME_ZONE } from "@/lib/env.ts";
-import { fmtDayLong } from "@/lib/format.ts";
+import { fmtDayLong } from "@/engine/shared/format.ts";
 import { latestZones } from "@/lib/data/zones.ts";
 import { planZones, SESSION_COLS, type SessionRow } from "@/lib/data/plan.ts";
-import { matchPlan } from "@/lib/plan/compliance.ts";
+import { matchPlan } from "@/engine/plan/compliance.ts";
 import { SessionCard } from "@/components/plan/SessionCard.tsx";
 
 export const dynamic = "force-dynamic";

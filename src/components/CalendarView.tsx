@@ -1,11 +1,11 @@
 import Link from "next/link";
-import { addDays } from "@/lib/metrics/dates.ts";
-import { fmtDuration, fmtHours, fmtKm, fmtMonth, mondayOf, num } from "@/lib/format.ts";
-import { FAMILY_LABEL, sportFamily, type SportFamily } from "@/lib/sports.ts";
-import { addSplit, intensitySplit, type Split } from "@/lib/intensity.ts";
+import { addDays } from "@/engine/metrics/dates.ts";
+import { fmtDuration, fmtHours, fmtKm, fmtMonth, mondayOf, num } from "@/engine/shared/format.ts";
+import { FAMILY_LABEL, sportFamily, type SportFamily } from "@/engine/shared/sports.ts";
+import { addSplit, intensitySplit, type Split } from "@/engine/shared/intensity.ts";
 import { Ribbon } from "@/components/Ribbon.tsx";
 import type { SessionRow } from "@/lib/data/plan.ts";
-import { COMPLIANCE_LABEL, type Compliance, type Match } from "@/lib/plan/compliance.ts";
+import { COMPLIANCE_LABEL, type Compliance, type Match } from "@/engine/plan/compliance.ts";
 
 export type Act = {
   id: number;

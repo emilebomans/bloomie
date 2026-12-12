@@ -1,5 +1,5 @@
 import { createClient } from "@/lib/supabase/server.ts";
-import { todayIso } from "@/lib/metrics/dates.ts";
+import { todayIso } from "@/engine/metrics/dates.ts";
 import { TIME_ZONE } from "@/lib/env.ts";
 import { loadEfforts } from "@/lib/data/peaks.ts";
 import { PeaksView } from "@/components/PeaksView.tsx";

@@ -1,11 +1,11 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { addDays } from "../metrics/dates.ts";
-import { readinessFor, type HealthDay } from "../metrics/readiness.ts";
-import { num } from "../format.ts";
+import { addDays } from "../../engine/metrics/dates.ts";
+import { readinessFor, type HealthDay } from "../../engine/metrics/readiness.ts";
+import { num } from "../../engine/shared/format.ts";
 import { hrBands, latestZones, type ZoneRow } from "./zones.ts";
-import { totals, workoutByKey, type PlanZones, type SessionType, type Workout } from "../plan/library.ts";
-import { morningRules, type DaySession } from "../plan/rules.ts";
-import type { PlanWeek } from "../plan/generator.ts";
+import { totals, workoutByKey, type PlanZones, type SessionType, type Workout } from "../../engine/plan/library.ts";
+import { morningRules, type DaySession } from "../../engine/plan/rules.ts";
+import type { PlanWeek } from "../../engine/plan/generator.ts";
 
 export type SessionRow = {
   id: number;

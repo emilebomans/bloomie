@@ -1,8 +1,8 @@
 import { createClient } from "@/lib/supabase/server.ts";
-import { todayIso } from "@/lib/metrics/dates.ts";
+import { todayIso } from "@/engine/metrics/dates.ts";
 import { TIME_ZONE } from "@/lib/env.ts";
 import { PerformanceView, type Estimate, type Lactate } from "@/components/PerformanceView.tsx";
-import type { LoadRow } from "@/lib/analytics.ts";
+import type { LoadRow } from "@/engine/shared/analytics.ts";
 
 export const dynamic = "force-dynamic";
 

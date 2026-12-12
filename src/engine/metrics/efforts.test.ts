@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { bestEfforts, effortProfile, steadySegments, toBlocks } from "./efforts.ts";
-import type { FitRecord } from "../garmin/fit.ts";
+import type { FitRecord } from "../../lib/garmin/fit.ts";
 
 /** Builds 1 Hz records from a list of [seconds, speed m/s, hr] phases. */
 function run(phases: [number, number, number][], opts: { gapAfter?: number; climb?: number } = {}): FitRecord[] {

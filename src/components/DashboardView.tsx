@@ -1,9 +1,9 @@
 import Link from "next/link";
 import { StackedBars } from "@/components/viz/StackedBars.tsx";
 import { SegmentedBar } from "@/components/viz/SegmentedBar.tsx";
-import { familiesPresent, type Week } from "@/lib/analytics.ts";
-import { FAMILY_LABEL } from "@/lib/sports.ts";
-import { fmtHours } from "@/lib/format.ts";
+import { familiesPresent, type Week } from "@/engine/shared/analytics.ts";
+import { FAMILY_LABEL } from "@/engine/shared/sports.ts";
+import { fmtHours } from "@/engine/shared/format.ts";
 
 export const WEEK_RANGES = [
   { key: "12", label: "12 weeks" },

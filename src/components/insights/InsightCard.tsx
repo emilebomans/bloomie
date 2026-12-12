@@ -1,14 +1,14 @@
 import { respond } from "@/app/insights/actions.ts";
-import { addDays, daysBetween } from "@/lib/metrics/dates.ts";
-import { fmtDayShort } from "@/lib/format.ts";
-import { SOURCES, sourceUrl } from "@/lib/insights/sources.ts";
-import { areaLabel } from "@/lib/insights/types.ts";
-import { fmtChange, fmtMeasure } from "@/lib/insights/format.ts";
-import { OUTCOME_AFTER_DAYS, type Card, type Outcome } from "@/lib/insights/engine.ts";
+import { addDays, daysBetween } from "@/engine/metrics/dates.ts";
+import { fmtDayShort } from "@/engine/shared/format.ts";
+import { SOURCES, sourceUrl } from "@/engine/insights/sources.ts";
+import { areaLabel } from "@/engine/insights/types.ts";
+import { fmtChange, fmtMeasure } from "@/engine/insights/format.ts";
+import { OUTCOME_AFTER_DAYS, type Card, type Outcome } from "@/engine/insights/engine.ts";
 import { MiniChart } from "./MiniChart.tsx";
 import { createGoal } from "@/app/plan/actions.ts";
-import { GOAL_DEFAULTS } from "@/lib/plan/goals.ts";
-import { fmtMeasure as fmtM } from "@/lib/insights/format.ts";
+import { GOAL_DEFAULTS } from "@/engine/plan/goals.ts";
+import { fmtMeasure as fmtM } from "@/engine/insights/format.ts";
 
 export const SEVERITY = { 3: "Urgent", 2: "Gap", 1: "Watch" } as const;
 const RESPONSE_LABEL = { will_do: "Will do", not_now: "Not now", not_relevant: "Not relevant", did_it: "Did it" } as const;

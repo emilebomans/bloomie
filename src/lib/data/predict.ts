@@ -1,17 +1,17 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { addDays } from "../metrics/dates.ts";
-import { num } from "../format.ts";
-import { readinessFor } from "../metrics/readiness.ts";
+import { addDays } from "../../engine/metrics/dates.ts";
+import { num } from "../../engine/shared/format.ts";
+import { readinessFor } from "../../engine/metrics/readiness.ts";
 import { loadEfforts } from "./peaks.ts";
 import { loadSessions } from "./plan.ts";
 import { loadExperiments } from "./insights.ts";
-import { predictRace, type CsInput, type Prediction } from "../predict/race.ts";
-import { loadForecast, raceDayVerdict, trend, type Trend } from "../predict/forecast.ts";
-import { riskReport, type RiskReport } from "../predict/risk.ts";
-import { calibrate, type Calibration } from "../predict/lactate.ts";
-import { experimentResult, EXPERIMENT_METRICS, type ExperimentMetric } from "../insights/engine.ts";
-import type { DailyLoad } from "../metrics/load.ts";
-import type { Ctx } from "../insights/types.ts";
+import { predictRace, type CsInput, type Prediction } from "../../engine/predict/race.ts";
+import { loadForecast, raceDayVerdict, trend, type Trend } from "../../engine/predict/forecast.ts";
+import { riskReport, type RiskReport } from "../../engine/predict/risk.ts";
+import { calibrate, type Calibration } from "../../engine/predict/lactate.ts";
+import { experimentResult, EXPERIMENT_METRICS, type ExperimentMetric } from "../../engine/insights/engine.ts";
+import type { DailyLoad } from "../../engine/metrics/load.ts";
+import type { Ctx } from "../../engine/insights/types.ts";
 
 export const STANDARD = [
   { label: "5K", m: 5000 },

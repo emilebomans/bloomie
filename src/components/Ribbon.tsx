@@ -1,5 +1,5 @@
-import type { Split } from "@/lib/intensity.ts";
-import { fmtHours } from "@/lib/format.ts";
+import type { Split } from "@/engine/shared/intensity.ts";
+import { fmtHours } from "@/engine/shared/format.ts";
 
 export function Ribbon({ split, tall, label }: { split: Split; tall?: boolean; label?: boolean }) {
   const total = split.easy + split.threshold + split.hard;

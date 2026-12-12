@@ -2,12 +2,12 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server.ts";
-import { todayIso } from "@/lib/metrics/dates.ts";
+import { todayIso } from "@/engine/metrics/dates.ts";
 import { TIME_ZONE } from "@/lib/env.ts";
 import { latestZones } from "@/lib/data/zones.ts";
 import { planZones } from "@/lib/data/plan.ts";
 import { coachTurn, CoachUnavailable, type Msg } from "@/lib/coach/run.ts";
-import { checkChange } from "@/lib/coach/guard.ts";
+import { checkChange } from "@/engine/guard/guard.ts";
 import { applyChange, guardState } from "@/lib/coach/state.ts";
 import type { Proposal } from "@/lib/coach/tools.ts";
 

@@ -1,6 +1,6 @@
 // Zones (with Bloomie's own threshold estimate alongside) and shoes.
 import { createClient } from "@/lib/supabase/server.ts";
-import { fmtDayShort, fmtPace, num } from "@/lib/format.ts";
+import { fmtDayShort, fmtPace, num } from "@/engine/shared/format.ts";
 import type { ZoneRow } from "@/lib/data/zones.ts";
 import { addShoe, saveZones, toggleShoe } from "./actions.ts";
 

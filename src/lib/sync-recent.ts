@@ -1,7 +1,7 @@
 import { createAdminClient } from "./supabase/admin.ts";
 import { requireEnv, TIME_ZONE } from "./env.ts";
 import { runSync } from "./sync.ts";
-import { addDays, todayIso } from "./metrics/dates.ts";
+import { addDays, todayIso } from "../engine/metrics/dates.ts";
 import { applyMorningRules } from "./data/plan.ts";
 
 /** The daily job: re-pulls the last few days so late uploads and edits are caught, then runs the morning rules on today's plan. */

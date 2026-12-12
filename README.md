@@ -10,8 +10,8 @@ This repo is sprint 1 of the MVP spec: the data pipe, the metrics engine and a f
 | `src/lib/garmin/client.ts` | Garmin Personal API: key to token exchange, activities, .FIT download, HRV, sleep, daily summaries |
 | `src/lib/garmin/map.ts` | Turns Garmin JSON into database rows (raw JSON is always kept) |
 | `src/lib/garmin/fit.ts` | Unzips the original file and reads laps from the .FIT |
-| `src/lib/metrics/load.ts` | TSS (rTSS, hrTSS), fitness (CTL), fatigue (ATL), form (TSB), ramp rate |
-| `src/lib/metrics/readiness.ts` | HRV against its 60-day band, resting HR against baseline, short sleep |
+| `src/engine/metrics/load.ts` | TSS (rTSS, hrTSS), fitness (CTL), fatigue (ATL), form (TSB), ramp rate |
+| `src/engine/metrics/readiness.ts` | HRV against its 60-day band, resting HR against baseline, short sleep |
 | `src/lib/sync.ts` | Pulls a date window from Garmin into Supabase and rebuilds daily load |
 | `src/app/api/sync/route.ts` | Daily sync, called by Vercel Cron at 05:30 UTC |
 | `src/app/page.tsx` | Today screen: readiness, load, latest sessions, "Sync now" |
@@ -121,7 +121,7 @@ The daily sync updates today's estimate. Estimates never change your zones on th
 - **Personal use only.** Garmin's personal key is meant for your own data, not for an app serving other people.
 - **No workout push.** A personal key cannot send workouts to the watch. Sprint 3 exports sessions as .FIT workout files instead.
 - **CI.** Every push runs tests, typecheck and a build on GitHub Actions (`.github/workflows/ci.yml`).
-- **Rule thresholds** (HRV band, resting-HR +5 bpm, sleep under 6 h) live in `src/lib/metrics/readiness.ts` and are starting values.
+- **Rule thresholds** (HRV band, resting-HR +5 bpm, sleep under 6 h) live in `src/engine/metrics/readiness.ts` and are starting values.
 
 ## Next
 

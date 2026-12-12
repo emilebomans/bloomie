@@ -1,9 +1,9 @@
 import Link from "next/link";
 import { LineChart } from "@/components/viz/LineChart.tsx";
 import { StackedBars } from "@/components/viz/StackedBars.tsx";
-import { rampRates, type LoadRow } from "@/lib/analytics.ts";
-import { addDays } from "@/lib/metrics/dates.ts";
-import { fmtDayShort, fmtPace, mondayOf, num } from "@/lib/format.ts";
+import { rampRates, type LoadRow } from "@/engine/shared/analytics.ts";
+import { addDays } from "@/engine/metrics/dates.ts";
+import { fmtDayShort, fmtPace, mondayOf, num } from "@/engine/shared/format.ts";
 
 export const RANGES = [
   { key: "90", label: "90 days", days: 90 },

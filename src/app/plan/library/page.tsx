@@ -1,11 +1,11 @@
 // Workout library: every structured session, resolved against your zones.
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/server.ts";
-import { todayIso } from "@/lib/metrics/dates.ts";
+import { todayIso } from "@/engine/metrics/dates.ts";
 import { TIME_ZONE } from "@/lib/env.ts";
 import { latestZones } from "@/lib/data/zones.ts";
 import { planZones } from "@/lib/data/plan.ts";
-import { LIBRARY, type Workout } from "@/lib/plan/library.ts";
+import { LIBRARY, type Workout } from "@/engine/plan/library.ts";
 import { FitLink, WorkoutSteps } from "@/components/plan/WorkoutDetail.tsx";
 import { addWorkout } from "../actions.ts";
 

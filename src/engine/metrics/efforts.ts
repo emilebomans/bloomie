@@ -10,7 +10,7 @@
 //      with their average speed and HR. A rolling HR-speed regression on these
 //      gives the heart rate at any pace, including threshold pace.
 
-import type { FitRecord } from "../garmin/fit.ts";
+import type { FitRecord } from "../../lib/garmin/fit.ts";
 
 /** Durations, in seconds, for best efforts. 3 to 15 min feed the critical speed fit. */
 export const EFFORT_DURATIONS = [60, 120, 180, 240, 300, 360, 480, 600, 720, 900, 1200, 1800, 2400, 3600] as const;

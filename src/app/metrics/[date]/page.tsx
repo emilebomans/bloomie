@@ -1,7 +1,7 @@
 // One day's metrics: what Garmin measured, what you logged, and HRV in context.
 import { notFound } from "next/navigation";
 import { createClient } from "@/lib/supabase/server.ts";
-import { addDays, todayIso } from "@/lib/metrics/dates.ts";
+import { addDays, todayIso } from "@/engine/metrics/dates.ts";
 import { TIME_ZONE } from "@/lib/env.ts";
 import { MetricsView, type Health, type Log } from "@/components/MetricsView.tsx";
 import { saveDailyLog } from "./actions.ts";

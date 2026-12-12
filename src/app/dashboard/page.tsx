@@ -1,9 +1,9 @@
 import { createClient } from "@/lib/supabase/server.ts";
-import { addDays, todayIso } from "@/lib/metrics/dates.ts";
+import { addDays, todayIso } from "@/engine/metrics/dates.ts";
 import { TIME_ZONE } from "@/lib/env.ts";
-import { mondayOf } from "@/lib/format.ts";
+import { mondayOf } from "@/engine/shared/format.ts";
 import { hrBands, latestZones } from "@/lib/data/zones.ts";
-import { weekly, type ActRow, type LapRow } from "@/lib/analytics.ts";
+import { weekly, type ActRow, type LapRow } from "@/engine/shared/analytics.ts";
 import { DashboardView, WEEK_RANGES } from "@/components/DashboardView.tsx";
 
 export const dynamic = "force-dynamic";

@@ -1,6 +1,6 @@
 import Link from "next/link";
-import { DISTANCE_PEAKS, DURATION_PEAKS, PEAK_WINDOWS, top3, type Effort, type PeakCategory } from "@/lib/analytics.ts";
-import { fmtDayShort, fmtDuration, fmtPace } from "@/lib/format.ts";
+import { DISTANCE_PEAKS, DURATION_PEAKS, PEAK_WINDOWS, top3, type Effort, type PeakCategory } from "@/engine/shared/analytics.ts";
+import { fmtDayShort, fmtDuration, fmtPace } from "@/engine/shared/format.ts";
 
 export function Medal({ rank }: { rank: 1 | 2 | 3 }) {
   return <span className={`medal m${rank}`} aria-label={["First", "Second", "Third"][rank - 1]}>{rank}</span>;

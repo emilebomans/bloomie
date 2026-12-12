@@ -2,9 +2,9 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server.ts";
-import { addDays, todayIso } from "@/lib/metrics/dates.ts";
+import { addDays, todayIso } from "@/engine/metrics/dates.ts";
 import { TIME_ZONE } from "@/lib/env.ts";
-import { EXPERIMENT_METRICS, EXPERIMENT_TEMPLATES } from "@/lib/insights/engine.ts";
+import { EXPERIMENT_METRICS, EXPERIMENT_TEMPLATES } from "@/engine/insights/engine.ts";
 
 const RESPONSES = ["will_do", "not_now", "not_relevant", "did_it"];
 const KEY = /^[a-z]+\.[a-z_]+$/;

@@ -1,7 +1,7 @@
 import Link from "next/link";
-import { addDays } from "@/lib/metrics/dates.ts";
-import { fmtDayLong, num } from "@/lib/format.ts";
-import { readinessFor, type HealthDay } from "@/lib/metrics/readiness.ts";
+import { addDays } from "@/engine/metrics/dates.ts";
+import { fmtDayLong, num } from "@/engine/shared/format.ts";
+import { readinessFor, type HealthDay } from "@/engine/metrics/readiness.ts";
 import { BandBars } from "@/components/Charts.tsx";
 
 export type Health = { date: string; hrv_ms: number | null; hrv_weekly_ms: number | null; resting_hr: number | null; sleep_h: number | null; sleep_score: number | null; stress_avg: number | null; raw: Record<string, any> };

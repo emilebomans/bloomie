@@ -4,9 +4,9 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { FitRecord } from "./garmin/fit.ts";
 import { parseFit } from "./garmin/fit.ts";
-import { effortProfile, type EffortProfile } from "./metrics/efforts.ts";
-import { CS_WINDOW_DAYS, estimateThreshold, type ProfileInput, type ThresholdEstimate } from "./metrics/threshold.ts";
-import { addDays } from "./metrics/dates.ts";
+import { effortProfile, type EffortProfile } from "../engine/metrics/efforts.ts";
+import { CS_WINDOW_DAYS, estimateThreshold, type ProfileInput, type ThresholdEstimate } from "../engine/metrics/threshold.ts";
+import { addDays } from "../engine/metrics/dates.ts";
 
 /** Outdoor runs only: treadmill speed comes from the watch's own estimate, not GPS. */
 export const OUTDOOR_RUN_SPORTS = ["running", "trail_running", "track_running", "street_running", "ultra_run"];

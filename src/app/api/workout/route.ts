@@ -4,8 +4,8 @@ import { NextResponse, type NextRequest } from "next/server";
 import { createClient } from "@/lib/supabase/server.ts";
 import { latestZones } from "@/lib/data/zones.ts";
 import { planZones, sessionWorkout, SESSION_COLS, type SessionRow } from "@/lib/data/plan.ts";
-import { workoutByKey } from "@/lib/plan/library.ts";
-import { fitFileName, workoutFit } from "@/lib/plan/fit.ts";
+import { workoutByKey } from "@/engine/plan/library.ts";
+import { fitFileName, workoutFit } from "@/engine/plan/fit.ts";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

@@ -6,8 +6,8 @@ import { createGarminClient, getAccessToken, type GarminClient } from "./garmin/
 import { mapActivity, mapDailySummaries, mapHrv, mapSleep, mergeHealth, records, type ActivityRow } from "./garmin/map.ts";
 import { extractFit, parseFit } from "./garmin/fit.ts";
 import { computeEstimates, isOutdoorRun, saveProfile } from "./thresholds.ts";
-import { loadSeries, sessionTss, type Thresholds } from "./metrics/load.ts";
-import { addDays } from "./metrics/dates.ts";
+import { loadSeries, sessionTss, type Thresholds } from "../engine/metrics/load.ts";
+import { addDays } from "../engine/metrics/dates.ts";
 
 export type SyncOptions = {
   db: SupabaseClient;

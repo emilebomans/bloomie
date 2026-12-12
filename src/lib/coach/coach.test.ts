@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { checkChange, type GuardSession, type GuardState } from "./guard.ts";
+import { checkChange, type GuardSession, type GuardState } from "../../engine/guard/guard.ts";
 import { coachTurn, CoachUnavailable } from "./run.ts";
 
 const Z = { lt1: 160, lthr: 182, thresholdPace: 290 };

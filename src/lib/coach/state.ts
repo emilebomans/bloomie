@@ -1,14 +1,14 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { addDays } from "../metrics/dates.ts";
-import { num } from "../format.ts";
-import { readinessFor } from "../metrics/readiness.ts";
-import { sportFamily } from "../sports.ts";
+import { addDays } from "../../engine/metrics/dates.ts";
+import { num } from "../../engine/shared/format.ts";
+import { readinessFor } from "../../engine/metrics/readiness.ts";
+import { sportFamily } from "../../engine/shared/sports.ts";
 import { latestZones } from "../data/zones.ts";
 import { activePlan, loadSessions, planZones, sessionWorkout, SESSION_COLS, type SessionRow } from "../data/plan.ts";
-import { signals } from "../plan/rules.ts";
-import { totals, type Workout } from "../plan/library.ts";
-import type { PlanWeek } from "../plan/generator.ts";
-import { workoutFor, type Change, type GuardSession, type GuardState } from "./guard.ts";
+import { signals } from "../../engine/plan/rules.ts";
+import { totals, type Workout } from "../../engine/plan/library.ts";
+import type { PlanWeek } from "../../engine/plan/generator.ts";
+import { workoutFor, type Change, type GuardSession, type GuardState } from "../../engine/guard/guard.ts";
 
 export async function guardState(db: SupabaseClient, today: string): Promise<GuardState> {
   const [sessions, plan, zones, health, load, logs, acts] = await Promise.all([

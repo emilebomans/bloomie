@@ -2,13 +2,13 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server.ts";
-import { addDays, todayIso } from "@/lib/metrics/dates.ts";
+import { addDays, todayIso } from "@/engine/metrics/dates.ts";
 import { TIME_ZONE } from "@/lib/env.ts";
 import { latestZones } from "@/lib/data/zones.ts";
 import { planZones, SESSION_COLS, type SessionRow } from "@/lib/data/plan.ts";
-import { generatePlan, TEMPLATES, type PlanSettings, type TemplateKey } from "@/lib/plan/generator.ts";
-import { totals, workoutByKey } from "@/lib/plan/library.ts";
-import { GOAL_DEFAULTS } from "@/lib/plan/goals.ts";
+import { generatePlan, TEMPLATES, type PlanSettings, type TemplateKey } from "@/engine/plan/generator.ts";
+import { totals, workoutByKey } from "@/engine/plan/library.ts";
+import { GOAL_DEFAULTS } from "@/engine/plan/goals.ts";
 
 const ISO = /^\d{4}-\d{2}-\d{2}$/;
 const str = (f: FormData, k: string, max = 200) => String(f.get(k) ?? "").trim().slice(0, max);

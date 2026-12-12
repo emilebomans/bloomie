@@ -6,11 +6,11 @@ import { hrBands, latestZones } from "@/lib/data/zones.ts";
 import { ActivityView, type Activity, type Lap, type Log } from "@/components/ActivityView.tsx";
 import { saveWorkoutLog } from "./actions.ts";
 import { loadEfforts } from "@/lib/data/peaks.ts";
-import { DISTANCE_PEAKS, DURATION_PEAKS, medalsFor } from "@/lib/analytics.ts";
-import { todayIso } from "@/lib/metrics/dates.ts";
+import { DISTANCE_PEAKS, DURATION_PEAKS, medalsFor } from "@/engine/shared/analytics.ts";
+import { todayIso } from "@/engine/metrics/dates.ts";
 import { TIME_ZONE } from "@/lib/env.ts";
 import { loadSessions, planZones } from "@/lib/data/plan.ts";
-import { matchPlan } from "@/lib/plan/compliance.ts";
+import { matchPlan } from "@/engine/plan/compliance.ts";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 30;
