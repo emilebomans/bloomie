@@ -2,12 +2,13 @@
 // health, zones) and compare with what's stored. With write: true, replace
 // the stored values. Used by `npm run rebuild`.
 //
-// Derived tables: activities.tss (and tss_method), daily_load,
+// Derived tables: activities.tss (tss_method, intensity_factor), daily_load,
+// daily_load_by_sport, vo2max_readings,
 // activity_profiles, threshold_estimates, athlete_state.
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { compareRows, describe, identical, type Comparison } from "../engine/shared/compare.ts";
-import { computeDailyLoad, loadScoringInput, scoreActivities } from "./sync.ts";
+import { computeDailyLoad, loadScoreRows, loadThresholdContext, scoreActivities, storeVo2, writeDailyLoad, writeScores } from "./data/load.ts";
 import { computeAllProfiles, computeEstimates, isOutdoorRun, pageAll } from "./thresholds.ts";
 import { writeAthleteState } from "./data/state.ts";
 import { emitEvent } from "./data/events.ts";
@@ -22,8 +23,8 @@ export async function runRebuild(db: SupabaseClient, userId: string, today: stri
 
   // 1. Session load for every activity
   log("Scoring every activity...");
-  const { acts, zones } = await loadScoringInput(db, userId);
-  const scores = await scoreActivities(db, acts, zones);
+  const [acts, ctx] = await Promise.all([loadScoreRows(db, userId), loadThresholdContext(db, userId)]);
+  const scores = await scoreActivities(db, acts, ctx);
   const tss = compareRows(
     acts.map((a) => ({ id: a.id, tss: a.tss, method: a.tss_method })),
     scores.map((s) => ({ id: s.id, tss: s.tss, method: s.method })),
@@ -34,7 +35,8 @@ export async function runRebuild(db: SupabaseClient, userId: string, today: stri
 
   // 2. Fitness, fatigue and form from the fresh scores
   log("Rebuilding fitness, fatigue and form...");
-  const fresh = await computeDailyLoad(db, userId, today, new Map(scores.map((s) => [s.id, s.tss])));
+  const series = await computeDailyLoad(db, userId, today, new Map(scores.map((s) => [s.id, s.tss])));
+  const fresh = series.combined;
   const storedLoad = (await pageAll(db, "daily_load", "date, tss, ctl, atl, tsb, ramp7", (q) => q.eq("user_id", userId).order("date"))) as Record<string, unknown>[];
   // A day stored after today (from a sync in another time zone) isn't an error.
   const load = compareRows(storedLoad.filter((r) => String(r.date) <= today), fresh as unknown as Record<string, unknown>[], (r) => String(r.date), ["tss", "ctl", "atl", "tsb", "ramp7"], 0.0011);
@@ -62,13 +64,11 @@ export async function runRebuild(db: SupabaseClient, userId: string, today: stri
 
   if (opts.write) {
     log("Writing...");
-    const changed = new Set(tss.mismatches.map((m) => m.key));
-    for (const s of scores.filter((x) => changed.has(String(x.id)))) {
-      const { error } = await db.from("activities").update({ tss: s.tss, tss_method: s.method }).eq("id", s.id);
-      if (error) throw new Error(`activities: ${error.message}`);
-    }
+    await writeScores(db, scores);
+    await storeVo2(db, userId, acts);
     await must(db.from("daily_load").delete().eq("user_id", userId), "daily_load");
-    for (let i = 0; i < fresh.length; i += 500) await must(db.from("daily_load").insert(fresh.slice(i, i + 500)), "daily_load");
+    await must(db.from("daily_load_by_sport").delete().eq("user_id", userId), "daily_load_by_sport");
+    await writeDailyLoad(db, userId, series);
 
     await must(db.from("activity_profiles").delete().eq("user_id", userId), "activity_profiles");
     const now = new Date().toISOString();

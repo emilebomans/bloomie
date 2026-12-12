@@ -8,7 +8,11 @@ import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { loadSeries, sessionTss, thresholdsOn, type ZoneHistoryRow } from "./metrics/load.ts";
+import type { ZoneHistoryRow } from "./metrics/load.ts";
+import { scoreSession, type LoadMethod } from "./load/score.ts";
+import { sportThresholdsOn, type SportProfileRow } from "./load/profiles.ts";
+import { loadByFamily } from "./load/series.ts";
+import { sportFamily } from "./shared/sports.ts";
 import { estimateThreshold, CS_WINDOW_DAYS, type ProfileInput } from "./metrics/threshold.ts";
 import { addDays } from "./metrics/dates.ts";
 import { compareRows, describe as describeCmp } from "./shared/compare.ts";
@@ -16,13 +20,15 @@ import { compareRows, describe as describeCmp } from "./shared/compare.ts";
 const PATH = join(dirname(fileURLToPath(import.meta.url)), "../../test/fixtures/history.json");
 const OUTDOOR = ["running", "trail_running", "track_running", "street_running", "ultra_run"];
 
-type Act = { id: number; local_date: string; sport: string; duration_s: number | null; distance_m: number | null; avg_hr: number | null; gap_speed_mps: number | null; tss: number | null; tss_method: string | null; vo2: string | null };
+type Act = { id: number; local_date: string; sport: string; duration_s: number | null; distance_m: number | null; avg_hr: number | null; gap_speed_mps: number | null; tss: number | null; tss_method: string | null; load_override?: LoadMethod | null; np?: string | null; moving?: string | null; vo2: string | null };
 type Lap = { activity_id: number; duration_s: number | null; distance_m: number | null; avg_hr: number | null };
 type Fixture = {
   exportedOn: string;
   activities: Act[];
   laps: Lap[];
   zones: ZoneHistoryRow[];
+  sportProfiles?: SportProfileRow[];
+  rpe?: { activity_id: number; rpe: number }[];
   dailyLoad: Record<string, unknown>[];
   profiles: { activity_id: number; local_date: string; sport: string; best: ProfileInput["profile"]["best"]; segments: ProfileInput["profile"]["segments"] }[];
   estimates: Record<string, unknown>[];
@@ -35,8 +41,9 @@ const n = (v: unknown) => (v === null || v === undefined ? null : Number(v));
 function scores(f: Fixture) {
   const lapsBy = new Map<number, Lap[]>();
   for (const l of f.laps) lapsBy.set(l.activity_id, [...(lapsBy.get(l.activity_id) ?? []), l]);
+  const rpe = new Map((f.rpe ?? []).map((r) => [r.activity_id, Number(r.rpe)]));
   return f.activities.map((a) => {
-    const r = sessionTss(
+    const r = scoreSession(
       {
         sport: a.sport,
         durationS: Number(a.duration_s ?? 0),
@@ -44,8 +51,12 @@ function scores(f: Fixture) {
         avgHr: n(a.avg_hr),
         gradeAdjustedSpeedMps: n(a.gap_speed_mps),
         laps: (lapsBy.get(a.id) ?? []).map((l) => ({ durationS: Number(l.duration_s ?? 0), distanceM: n(l.distance_m), avgHr: n(l.avg_hr) })),
+        movingS: n(a.moving),
+        normalizedPowerW: n(a.np),
+        rpe: rpe.get(a.id) ?? null,
       },
-      thresholdsOn(f.zones, a.local_date),
+      sportThresholdsOn(f.zones, f.sportProfiles ?? [], a.local_date),
+      a.load_override ?? null,
     );
     return { id: a.id, tss: r.tss, method: r.method };
   });
@@ -65,13 +76,12 @@ test("replay: session load (TSS) for every activity matches the stored value", {
 
 test("replay: fitness, fatigue and form for every day, and on 10 fixed dates", { skip }, () => {
   const f = fx as Fixture;
-  const daily: Record<string, number> = {};
-  for (const a of f.activities) daily[a.local_date] = (daily[a.local_date] ?? 0) + Number(a.tss ?? 0);
-  const days = Object.keys(daily).sort();
+  const acts = f.activities.map((a) => ({ date: a.local_date, family: sportFamily(a.sport), tss: Number(a.tss ?? 0) }));
+  const days = acts.map((a) => a.date).sort();
   if (!days.length) return;
   const stored = f.dailyLoad.filter((r) => String(r.date) <= f.exportedOn);
   const last = String(stored.at(-1)?.date ?? days.at(-1));
-  const fresh = loadSeries(daily, days[0], last > (days.at(-1) as string) ? last : (days.at(-1) as string)) as unknown as Record<string, unknown>[];
+  const fresh = loadByFamily(acts, days[0], last > (days.at(-1) as string) ? last : (days.at(-1) as string)).combined as unknown as Record<string, unknown>[];
   const c = compareRows(stored, fresh, (r) => String(r.date), ["tss", "ctl", "atl", "tsb", "ramp7"], 0.0011);
   assert.equal(c.mismatches.length, 0, describeCmp("Daily load", c));
   // Ten dates spread over the history, so a shift anywhere shows up by name.

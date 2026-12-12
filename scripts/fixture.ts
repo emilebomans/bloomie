@@ -14,7 +14,7 @@ const db = createAdminClient();
 const userId = requireEnv("BLOOMIE_USER_ID");
 const own = (q: any) => q.eq("user_id", userId); // eslint-disable-line @typescript-eslint/no-explicit-any
 
-const activities = await pageAll(db, "activities", "id, local_date, sport, duration_s, distance_m, avg_hr, gap_speed_mps, tss, tss_method, vo2:raw->>vO2MaxValue", (q) => own(q).order("id"));
+const activities = await pageAll(db, "activities", "id, local_date, sport, duration_s, distance_m, avg_hr, gap_speed_mps, tss, tss_method, load_override, np:raw->>normPower, moving:raw->>movingDuration, vo2:raw->>vO2MaxValue", (q) => own(q).order("id"));
 const ids = (activities as { id: number }[]).map((a) => a.id);
 const laps: unknown[] = [];
 for (let i = 0; i < ids.length; i += 200) {
@@ -25,6 +25,8 @@ const fixture = {
   exportedOn: todayIso(TIME_ZONE),
   activities,
   laps,
+  sportProfiles: await pageAll(db, "sport_profiles", "sport, valid_from, lthr, ftp_w, css_s_per_100m", (q) => own(q).order("valid_from")),
+  rpe: await pageAll(db, "workout_logs", "activity_id, rpe", (q) => own(q).not("rpe", "is", null)),
   zones: await pageAll(db, "zones", "valid_from, lthr, resting_hr, threshold_pace_s_per_km", (q) => own(q).order("valid_from")),
   dailyLoad: await pageAll(db, "daily_load", "date, tss, ctl, atl, tsb, ramp7", (q) => own(q).order("date")),
   profiles: await pageAll(db, "activity_profiles", "activity_id, local_date, sport, best, segments", (q) => own(q).order("activity_id")),
