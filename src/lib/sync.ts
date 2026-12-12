@@ -6,7 +6,7 @@ import { createGarminClient, getAccessToken, type GarminClient } from "./garmin/
 import { mapActivity, mapDailySummaries, mapHrv, mapSleep, mergeHealth, records, type ActivityRow } from "./garmin/map.ts";
 import { extractFit, parseFit } from "./garmin/fit.ts";
 import { computeEstimates, isOutdoorRun, saveProfile } from "./thresholds.ts";
-import { loadSeries, sessionTss, type Thresholds } from "../engine/metrics/load.ts";
+import { loadSeries, sessionTss, thresholdsOn } from "../engine/metrics/load.ts";
 import { emitEvent } from "./data/events.ts";
 import { addDays } from "../engine/metrics/dates.ts";
 
@@ -142,7 +142,7 @@ export async function scoreActivities(db: SupabaseClient, acts: StoredActivity[]
         gradeAdjustedSpeedMps: a.gap_speed_mps === null ? null : Number(a.gap_speed_mps),
         laps: (lapsBy.get(a.id) ?? []).map((l) => ({ durationS: Number(l.duration_s ?? 0), distanceM: nullableNum(l.distance_m), avgHr: nullableNum(l.avg_hr) })),
       },
-      thresholdsFor(zones, a.local_date),
+      thresholdsOn(zones, a.local_date),
     );
     return { id: a.id, tss: r.tss, method: r.method };
   });
@@ -204,11 +204,6 @@ async function fetchActivities(garmin: GarminClient, from: string, to: string): 
   return out;
 }
 
-function thresholdsFor(zones: ZoneRow[], date: string): Thresholds {
-  const z = [...zones].reverse().find((r) => r.valid_from <= date) ?? zones[0];
-  const pace = z.threshold_pace_s_per_km === null ? null : Number(z.threshold_pace_s_per_km);
-  return { lthr: Number(z.lthr), restingHr: Number(z.resting_hr), thresholdSpeedMps: pace ? 1000 / pace : null };
-}
 
 // Supabase returns at most 1000 rows per request, so page through.
 async function selectAll(

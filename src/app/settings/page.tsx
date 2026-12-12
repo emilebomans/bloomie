@@ -1,4 +1,5 @@
 // Zones (with Bloomie's own threshold estimate alongside) and shoes.
+import Link from "next/link";
 import { createClient } from "@/lib/supabase/server.ts";
 import { fmtDayShort, fmtPace, num } from "@/engine/shared/format.ts";
 import type { ZoneRow } from "@/lib/data/zones.ts";
@@ -40,6 +41,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
     <main className="narrow">
       <div className="page-head">
         <h1>Settings</h1>
+        <Link href="/settings/system" className="button quiet">System</Link>
       </div>
       {error ? <p className="notice warn" role="alert">{error === "zones" ? "Threshold HR and resting HR are both needed." : "Give the shoes a name."}</p> : null}
 

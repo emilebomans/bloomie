@@ -3,6 +3,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server.ts";
 import { emitEvent } from "@/lib/data/events.ts";
+import { FLAGS, setFlag, type FlagName } from "@/lib/data/settings.ts";
 import { todayIso } from "@/engine/metrics/dates.ts";
 import { TIME_ZONE } from "@/lib/env.ts";
 
@@ -62,4 +63,17 @@ export async function toggleShoe(formData: FormData) {
   await emitEvent(db, { type: retired ? "shoe.unretired" : "shoe.retired", source: "you", entity: "shoe", entityId: id });
   revalidatePath("/settings");
   redirect("/settings?saved=shoes");
+}
+
+/** Switch a feature flag on or off (Settings → System). */
+export async function toggleFlag(formData: FormData) {
+  const name = String(formData.get("name") ?? "") as FlagName;
+  if (!(name in FLAGS)) throw new Error("Unknown flag");
+  const on = formData.get("on") === "true";
+  const db = await createClient();
+  await setFlag(db, name, on);
+  await emitEvent(db, { type: "flag.changed", source: "you", entity: "flag", entityId: name, payload: { on } });
+  revalidatePath("/settings/system");
+  revalidatePath("/");
+  redirect("/settings/system?saved=flags");
 }

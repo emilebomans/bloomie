@@ -1,0 +1,106 @@
+// Settings → System: is Bloomie healthy, what ran, what's switched on.
+import Link from "next/link";
+import { createClient } from "@/lib/supabase/server.ts";
+import { systemHealth, REQUIRED_KEYS } from "@/lib/health.ts";
+import { FLAGS, getFlags, type FlagName } from "@/lib/data/settings.ts";
+import { recentEvents } from "@/lib/data/events.ts";
+import { toggleFlag } from "../actions.ts";
+import { SOURCE_LABEL, when } from "@/components/plan/PlanChanges.tsx";
+
+export const dynamic = "force-dynamic";
+
+export default async function SystemPage({ searchParams }: { searchParams: Promise<{ saved?: string }> }) {
+  const { saved } = await searchParams;
+  const db = await createClient();
+  const [health, flags, events] = await Promise.all([systemHealth(db), getFlags(db), recentEvents(db, 25)]);
+  const required = new Set<string>(REQUIRED_KEYS);
+  return (
+    <main className="narrow">
+      <div className="page-head">
+        <div>
+          <p className="small muted" style={{ marginBottom: 4 }}>
+            <Link href="/settings">Settings</Link>
+          </p>
+          <h1>System</h1>
+          <p className="muted sub small">Environment: {health.environment}</p>
+        </div>
+      </div>
+      {saved ? <p className="notice">Saved.</p> : null}
+
+      <section className={`panel${health.ok ? "" : " health-bad"}`} aria-label="Health">
+        <h3>{health.ok ? "All good" : "Needs attention"}</h3>
+        {health.problems.length ? (
+          <ul className="small" style={{ margin: 0 }}>
+            {health.problems.map((p) => <li key={p.kind}>{p.text}</li>)}
+          </ul>
+        ) : (
+          <p className="small muted" style={{ margin: 0 }}>Every key is set and the last sync worked.</p>
+        )}
+      </section>
+
+      <section className="panel" aria-label="Keys">
+        <h3>Keys</h3>
+        <p className="small muted">Whether each is set here. Values are never shown.</p>
+        <table className="small">
+          <tbody>
+            {Object.entries(health.keys).map(([k, set]) => (
+              <tr key={k}>
+                <td><code>{k}</code></td>
+                <td>{set ? "Set" : required.has(k) ? <strong className="warn">Missing</strong> : <span className="muted">Not set (optional)</span>}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </section>
+
+      <section className="panel" aria-label="Sync runs">
+        <h3>Last {health.runs.length} syncs</h3>
+        <table className="small">
+          <thead><tr><th>Started</th><th>Result</th><th>Notes</th></tr></thead>
+          <tbody>
+            {health.runs.map((r) => (
+              <tr key={r.started_at}>
+                <td>{when(r.started_at)}</td>
+                <td>{r.finished_at === null ? "Running or stopped" : r.ok ? "OK" : <strong className="warn">Failed</strong>}</td>
+                <td className="muted">{r.summary?.error ? r.summary.error.slice(0, 160) : (r.summary?.warnings ?? []).slice(0, 2).join(" · ")}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </section>
+
+      <section className="panel" aria-label="Feature flags">
+        <h3>Feature flags</h3>
+        {(Object.keys(FLAGS) as FlagName[]).map((name) => (
+          <div key={name} className="change">
+            <div className="change-text">
+              <span>{FLAGS[name].label}</span>
+              <span className="small muted"> · {flags[name] ? "on" : "off"}</span>
+            </div>
+            <form action={toggleFlag}>
+              <input type="hidden" name="name" value={name} />
+              <input type="hidden" name="on" value={flags[name] ? "false" : "true"} />
+              <button type="submit" className="quiet small-btn">{flags[name] ? "Turn off" : "Turn on"}</button>
+            </form>
+          </div>
+        ))}
+      </section>
+
+      <section className="panel" aria-label="Activity log">
+        <h3>Activity log</h3>
+        <p className="small muted">The last {events.length} actions, from you, the rules, the coach and the sync.</p>
+        <table className="small">
+          <tbody>
+            {events.map((e) => (
+              <tr key={e.id}>
+                <td className="muted" style={{ whiteSpace: "nowrap" }}>{when(e.at)}</td>
+                <td>{SOURCE_LABEL[e.source]}</td>
+                <td><code>{e.type}</code>{typeof e.payload?.summary === "string" ? ` · ${e.payload.summary}` : ""}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </section>
+    </main>
+  );
+}

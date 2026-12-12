@@ -144,3 +144,14 @@ function clamp(x: number, lo: number, hi: number): number {
 function round1(x: number): number {
   return Math.round(x * 10) / 10 || 0; // "|| 0" turns -0 into 0
 }
+
+/** A zones row as stored: the thresholds valid from one date on. */
+export type ZoneHistoryRow = { valid_from: string; lthr: number | string; resting_hr: number | string; threshold_pace_s_per_km: number | string | null };
+
+/** The thresholds valid on a date: the latest zones row from on or before it (or the first, for older dates). */
+export function thresholdsOn(zones: ZoneHistoryRow[], date: string): Thresholds {
+  const sorted = [...zones].sort((a, b) => (a.valid_from < b.valid_from ? -1 : 1));
+  const z = [...sorted].reverse().find((r) => r.valid_from <= date) ?? sorted[0];
+  const pace = z.threshold_pace_s_per_km === null ? null : Number(z.threshold_pace_s_per_km);
+  return { lthr: Number(z.lthr), restingHr: Number(z.resting_hr), thresholdSpeedMps: pace ? 1000 / pace : null };
+}

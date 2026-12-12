@@ -409,3 +409,5 @@ tr.current td { background: var(--sunk); font-weight: 600; }
 .changes .change-text { min-width: 0; }
 .changes .change.undone .change-text > span:first-child { text-decoration: line-through; color: var(--muted); }
 .changes form { flex: none; }
+.health-bad { border-color: var(--hard); border-left: 4px solid var(--hard); }
+.health-bad h3 { color: var(--hard); }

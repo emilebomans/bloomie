@@ -1,6 +1,6 @@
 # Sprint 8 spec: Foundation
 
-Status: approved Dec 12, 2026. PR 1 (move) built. Branch: `sprint-8-foundation`. Size: about 12 h (smaller than the backlog's 14 h, see "What's already there").
+Status: approved and built Dec 12, 2026 (PRs 1 to 5 on `sprint-8-foundation`). See "As built" at the end. Branch: `sprint-8-foundation`. Size: about 12 h (smaller than the backlog's 14 h, see "What's already there").
 
 ## Goal
 
@@ -71,3 +71,12 @@ All four get row-level security for your user id, like the existing tables. The 
 2. **Vercel keys:** `SUPABASE_SERVICE_ROLE_KEY`, `GARMIN_PERSONAL_API_KEY` and `CRON_SECRET` are not set in the Vercel project, so the 05:30 sync can't run in production. Copy them from `.env.local` into Vercel → bloomie → Settings → Environment Variables (Production and Preview), then redeploy.
 3. **Branch protection:** GitHub → bloomie → Settings → Branches → add a rule for `main` requiring the `check` status. About 1 minute.
 4. **The coach fix** in `src/lib/coach/run.ts` is still uncommitted on main. It shortens tool results sent to Groq and shows clearer errors. It needs committing and pushing to main.
+
+## As built (Dec 12, 2026)
+
+- **PR 1, move:** as planned. A purity test in place of ESLint (the repo has no linter).
+- **PR 2, versions and undo:** `applyPlanChange(db, ops, meta)` in `src/lib/data/plan-changes.ts` takes insert, update and delete operations on `plan_sessions` and `plans`. The diff, the one-line summary ("Skipped Easy 40 min on Mon 14 Dec") and the undo operations are pure code in `src/engine/changes/`, with 7 tests, including a 120-session plan regeneration undone back to the old plan. A new plan is saved archived and made active inside the change, so an undo restores the previous plan too. An undo never restores `adjusted_on`, so the morning rules don't redo an undone change the same day. Changes that alter only bookkeeping fields leave no version. "Keep the original" stays its own action but goes through `applyPlanChange`, so it can be undone too. Undo shows on Today, Calendar and the session page, and `/plan/history` lists every change.
+- **PR 3, events:** 17 event types, from workout and wellness logs to coach decisions and sync runs. A failed event write never breaks the action.
+- **PR 4, snapshot and rebuild:** Today reads readiness, load and the insight line from `athlete_state`, rebuilt on the spot if it's missing, from an older engine version, or older than the last sync or action. **`npm run rebuild` compares by default and writes nothing**; `npm run rebuild -- --write` replaces the stored values. Clearing production tables before checking them seemed the wrong way round.
+- **PR 5:** `npm run fixture` and three replay tests (TSS for every activity, daily load for every day plus 10 fixed dates, threshold estimates), skipped when the fixture is missing, as in CI. Two flags (`undo_bar`, `health_card`), both on. `/api/health` answers a signed-in user or the cron secret. Settings → System shows health, keys (set or not), the last 14 syncs, flags and the activity log.
+- **Tests:** 111 pass, 3 replay tests skip without the fixture.

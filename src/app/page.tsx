@@ -14,6 +14,8 @@ import { fmtDayShort, fmtDuration, fmtHours, mondayOf } from "@/engine/shared/fo
 import { Ribbon } from "@/components/Ribbon.tsx";
 import { loadExperiments } from "@/lib/data/insights.ts";
 import { getAthleteState } from "@/lib/data/state.ts";
+import { getFlags } from "@/lib/data/settings.ts";
+import { systemHealth } from "@/lib/health.ts";
 import { SEVERITY } from "@/components/insights/InsightCard.tsx";
 import { applyMorningRules, loadSessions, planZones } from "@/lib/data/plan.ts";
 import { matchPlan } from "@/engine/plan/compliance.ts";
@@ -71,7 +73,8 @@ export default async function Today() {
     }
   }
 
-  const experiments = await loadExperiments(supabase);
+  const [experiments, flags] = await Promise.all([loadExperiments(supabase), getFlags(supabase)]);
+  const health = flags.health_card ? await systemHealth(supabase) : null;
   const isSunday = new Date(`${today}T00:00:00Z`).getUTCDay() === 0;
   const running = experiments.find((e) => e.status === "running" && e.start_date <= today);
   // Plan: the morning rules run in the 05:30 sync; this catches a late night's data.
@@ -91,7 +94,7 @@ export default async function Today() {
     loadSessions(supabase, today, tomorrow),
     supabase.from("activities").select("id, local_date, sport, duration_s, tss").eq("local_date", today),
     supabase.from("events").select("name, date, priority").gte("date", today).order("priority").order("date").limit(1),
-    recentPlanChanges(supabase, { limit: 2, sinceDays: 2 }),
+    flags.undo_bar ? recentPlanChanges(supabase, { limit: 2, sinceDays: 2 }) : Promise.resolve([]),
   ]);
   const pz = planZones(zones);
   const todayPlan = planned.filter((x) => x.date === today);
@@ -119,6 +122,15 @@ export default async function Today() {
         </form>
       </div>
 
+      {health && !health.ok ? (
+        <section className="panel health-bad" aria-label="Problem" style={{ marginBottom: 16 }}>
+          <h3>Bloomie needs attention</h3>
+          <ul className="small" style={{ margin: "0 0 6px" }}>
+            {health.problems.map((p) => <li key={p.kind}>{p.text}</li>)}
+          </ul>
+          <Link href="/settings/system" className="small">Details in Settings → System</Link>
+        </section>
+      ) : null}
       {line ? (
         <section className={`insight sev${line.severity}`} aria-label="Insight" style={{ marginBottom: 16 }}>
           <div className="today-insight">
