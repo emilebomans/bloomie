@@ -119,3 +119,21 @@ export async function recalculateLoad() {
   revalidatePath("/");
   redirect(`/settings/sports?saved=load&changed=${r.changed}&acts=${r.activities}`);
 }
+
+/** Where and at what hour you usually train, for the heat-adjusted pace targets. */
+export async function saveTrainingPlace(formData: FormData) {
+  const lat = Number(String(formData.get("lat") ?? "").replace(",", "."));
+  const lon = Number(String(formData.get("lon") ?? "").replace(",", "."));
+  const hour = intIn(formData.get("hour"), 0, 23);
+  const name = String(formData.get("name") ?? "").trim().slice(0, 60) || "Home";
+  if (!(lat >= -90 && lat <= 90 && lon >= -180 && lon <= 180) || hour === null) redirect("/settings/system?error=place");
+  const db = await createClient();
+  const { error } = await db.from("settings").upsert({ key: "training_place", value: { name, lat, lon, hour }, updated_at: new Date().toISOString() }, { onConflict: "user_id,key" });
+  if (error) throw new Error(error.message);
+  // The stored forecast was for the old place or hour.
+  await db.from("weather_daily").delete().gte("date", todayIso(TIME_ZONE));
+  await emitEvent(db, { type: "training_place.saved", source: "you", payload: { name, hour } });
+  revalidatePath("/settings/system");
+  revalidatePath("/");
+  redirect("/settings/system?saved=place");
+}

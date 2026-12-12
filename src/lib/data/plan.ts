@@ -6,6 +6,7 @@ import { hrBands, latestZones, type ZoneRow } from "./zones.ts";
 import { totals, workoutByKey, type PlanZones, type SessionType, type Workout } from "../../engine/plan/library.ts";
 import { morningRules, type DaySession } from "../../engine/plan/rules.ts";
 import { applyPlanChange, type PlanOp } from "./plan-changes.ts";
+import { checkinFlags } from "../../engine/metrics/readiness2.ts";
 import type { PlanWeek } from "../../engine/plan/generator.ts";
 
 export type SessionRow = {
@@ -62,36 +63,39 @@ export type MorningResult = { checked: number; changed: number; waiting: boolean
  * last night's data is in. Works with the user's client (RLS) or the admin
  * client with userId (the cron job).
  */
-export async function applyMorningRules(db: SupabaseClient, today: string, userId?: string): Promise<MorningResult> {
+export async function applyMorningRules(db: SupabaseClient, today: string, userId?: string, opts: { force?: boolean } = {}): Promise<MorningResult> {
   // With the admin client, filter to the one user; with the user's client, RLS does it.
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const own = (q: any) => (userId ? q.eq("user_id", userId) : q);
   const { data: rows, error } = await own(db.from("plan_sessions").select(SESSION_COLS).eq("date", today).eq("status", "planned"));
   if (error) throw new Error(`Morning rules: ${error.message}`);
-  const pending = ((rows ?? []) as SessionRow[]).filter((r) => r.adjusted_on !== today);
+  // force (after a check-in): look again at sessions the rules checked but didn't change.
+  const pending = ((rows ?? []) as SessionRow[]).filter((r) => r.adjusted_on !== today || (opts.force && !r.original && r.rule !== "kept"));
   if (!pending.length) return { checked: 0, changed: 0, waiting: false };
 
   const [health, load, logs, zoneRes] = await Promise.all([
     own(db.from("daily_health").select("date, hrv_ms, resting_hr, sleep_h").gte("date", addDays(today, -61)).lte("date", today)),
     own(db.from("daily_load").select("date, tsb").lte("date", today)).order("date", { ascending: false }).limit(1),
-    own(db.from("daily_log").select("date, illness, pain").gte("date", addDays(today, -1)).lte("date", today)),
+    own(db.from("daily_log").select("date, illness, pain, sleep_quality, fatigue, soreness, stress, mood").gte("date", addDays(today, -1)).lte("date", today)),
     userId ? own(db.from("zones").select("id, valid_from, lthr, resting_hr, max_hr, lt1_hr, threshold_pace_s_per_km, notes")).order("valid_from", { ascending: false }).limit(1) : null,
   ]);
   const hist: HealthDay[] = ((health.data ?? []) as { date: string; hrv_ms: number | null; resting_hr: number | null; sleep_h: number | null }[]).map((h) => ({ date: String(h.date), hrvMs: num(h.hrv_ms), restingHr: num(h.resting_hr), sleepH: num(h.sleep_h) }));
   const todayRow = hist.find((h) => h.date === today);
-  const logsRows = (logs.data ?? []) as { illness: boolean; pain: boolean }[];
+  const logsRows = (logs.data ?? []) as { date: string; illness: boolean; pain: boolean; sleep_quality: number | null; fatigue: number | null; soreness: number | null; stress: number | null; mood: number | null }[];
+  const ci = logsRows.find((x) => String(x.date) === today);
+  const extraFlags = checkinFlags(ci ? { sleepQuality: num(ci.sleep_quality), fatigue: num(ci.fatigue), soreness: num(ci.soreness), stress: num(ci.stress), mood: num(ci.mood), illness: !!ci.illness, pain: !!ci.pain } : null);
   const illness = logsRows.some((l) => l.illness);
   const pain = logsRows.some((l) => l.pain);
-  // Wait for last night's data, unless a log already decides the day.
+  // Wait for last night's data, unless a log or the check-in already decides the day.
   if (!todayRow || (todayRow.hrvMs === null && todayRow.sleepH === null)) {
-    if (!illness && !pain) return { checked: 0, changed: 0, waiting: true };
+    if (!illness && !pain && !extraFlags.length) return { checked: 0, changed: 0, waiting: true };
   }
   const zones = userId ? ((zoneRes?.data?.[0] as ZoneRow | undefined) ?? null) : await latestZones(db);
   const z = planZones(zones);
   const tsb = num((load.data?.[0] as { tsb: number } | undefined)?.tsb);
 
   const day: DaySession[] = pending.map((r) => ({ id: r.id, slot: r.slot, type: r.session_type, workout: sessionWorkout(r) ?? (workoutByKey("easy_30") as Workout) }));
-  const out = morningRules(day, { readiness: readinessFor(today, hist), tsb, illness, pain }, z);
+  const out = morningRules(day, { readiness: readinessFor(today, hist), tsb, illness, pain, extraFlags }, z);
 
   let changed = 0;
   const ops: PlanOp[] = [];
@@ -125,4 +129,39 @@ export async function applyMorningRules(db: SupabaseClient, today: string, userI
     }
   }
   return { checked: out.length, changed, waiting: false };
+}
+
+/** Turns plan edits (from the check-in or "Not feeling 100%") into plan-change operations, keeping each session's original. */
+export function editsToOps(edits: { id: number; type: SessionType; workout: Workout; rule: string; reason: string }[], rows: SessionRow[], z: PlanZones, today: string): PlanOp[] {
+  return edits.flatMap((e) => {
+    const r = rows.find((x) => x.id === e.id);
+    if (!r) return [];
+    const t = totals(e.workout, z);
+    return [
+      {
+        op: "update" as const,
+        table: "plan_sessions" as const,
+        id: e.id,
+        patch: {
+          session_type: e.type,
+          title: e.workout.name,
+          workout_key: e.workout.key,
+          structure: { ...r.structure, workout: e.workout },
+          planned_duration_s: t.seconds,
+          planned_distance_m: e.workout.sport === "running" ? t.metres : null,
+          planned_tss: t.tss,
+          original: r.original ?? { session_type: r.session_type, title: r.title, structure: r.structure, planned_duration_s: r.planned_duration_s, planned_tss: r.planned_tss },
+          rule: e.rule,
+          reason: e.reason.slice(0, 500),
+          // Today's session counts as looked at, so the morning rules don't stack another change on it.
+          ...(r.date === today ? { adjusted_on: today } : {}),
+        },
+      },
+    ];
+  });
+}
+
+/** Planned sessions as the adapt engine sees them. */
+export function toPlanDays(rows: SessionRow[]) {
+  return rows.map((r) => ({ id: r.id, date: r.date, slot: r.slot, type: r.session_type, workout: sessionWorkout(r) ?? (workoutByKey("easy_30") as Workout), status: r.status }));
 }

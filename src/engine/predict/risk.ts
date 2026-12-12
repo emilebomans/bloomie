@@ -17,6 +17,8 @@ export const FEATURES = [
   { key: "acwr", label: "Load ratio (7 days over 28)" },
   { key: "tsb", label: "Form (TSB)" },
   { key: "stress", label: "Garmin stress" },
+  { key: "fatigue", label: "Fatigue you logged (1–5)" },
+  { key: "soreness", label: "Soreness you logged (1–5)" },
 ] as const;
 export type FeatureKey = (typeof FEATURES)[number]["key"];
 export type Row = { date: string; x: Record<FeatureKey, number>; y: 0 | 1 };
@@ -25,12 +27,15 @@ export type RiskInputs = {
   health: (HealthDay & { stress: number | null })[];
   load: { date: string; tss: number; tsb: number }[];
   badDays: Set<string>; // days with sickness, pain or a weak workout
+  /** Morning check-ins. A day without one counts as 2 (fresh, not sore). */
+  logs?: { date: string; fatigue: number | null; soreness: number | null }[];
 };
 
 /** Feature rows for every day with complete data, labelled by whether a bad day follows within 2 days. */
 export function buildRows(inp: RiskInputs, from: string, to: string, labelled = true): Row[] {
   const loadBy = new Map(inp.load.map((l) => [l.date, l]));
   const stressBy = new Map(inp.health.map((h) => [h.date, h.stress]));
+  const logBy = new Map((inp.logs ?? []).map((l) => [l.date, l]));
   const rows: Row[] = [];
   for (let d = from; d <= to; d = addDays(d, 1)) {
     const r = readinessFor(d, inp.health);
@@ -46,7 +51,7 @@ export function buildRows(inp: RiskInputs, from: string, to: string, labelled = 
     }
     const acwr = a28 > 0 ? a7 / 7 / (a28 / 28) : 1;
     const y = labelled ? ([1, 2].some((k) => inp.badDays.has(addDays(d, k))) ? 1 : 0) : 0;
-    rows.push({ date: d, x: { hrvZ: (r.hrv.value - r.hrv.mean60) / sd, rhrDelta: r.restingHr.delta, sleepH: r.sleepH, acwr, tsb: l.tsb, stress: stressBy.get(d) ?? 35 }, y });
+    rows.push({ date: d, x: { hrvZ: (r.hrv.value - r.hrv.mean60) / sd, rhrDelta: r.restingHr.delta, sleepH: r.sleepH, acwr, tsb: l.tsb, stress: stressBy.get(d) ?? 35, fatigue: logBy.get(d)?.fatigue ?? 2, soreness: logBy.get(d)?.soreness ?? 2 }, y });
   }
   return rows;
 }

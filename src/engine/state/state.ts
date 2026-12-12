@@ -4,12 +4,14 @@
 // inputs and stores the result in athlete_state.
 
 import { readinessFor, type HealthDay, type Readiness } from "../metrics/readiness.ts";
+import { acwr, readiness2, type Checkin, type Readiness2 } from "../metrics/readiness2.ts";
+import type { BodySpot } from "../plan/adapt.ts";
 import { daysBetween } from "../metrics/dates.ts";
 import type { Evaluation } from "../insights/engine.ts";
 import type { Severity } from "../insights/types.ts";
 
 /** Bump when the shape or the calculation changes: stored snapshots with an older version are rebuilt. */
-export const ENGINE_VERSION = 1;
+export const ENGINE_VERSION = 2;
 
 export type StateSession = { id: number; date: string; title: string; type: string; status: string; seconds: number | null; tss: number | null };
 export type StateInsight = { key: string; title: string; severity: Severity; action: string };
@@ -19,6 +21,9 @@ export type AthleteState = {
   engineVersion: number;
   load: { ctl: number; atl: number; tsb: number; ramp7: number | null } | null;
   readiness: Readiness;
+  /** The morning score and its parts (Sprint 10). */
+  score: Readiness2;
+  checkin: (Checkin & { bodyMap: BodySpot[]; at: string | null }) | null;
   plan: { today: StateSession[]; tomorrow: StateSession[] };
   insights: { daily: StateInsight | null; top: StateInsight[] };
   nextRace: { name: string; date: string; priority: string; daysTo: number } | null;
@@ -30,6 +35,9 @@ export type StateInput = {
   date: string;
   load: { ctl: number; atl: number; tsb: number; ramp7: number | null } | null;
   health: HealthDay[];
+  /** Daily TSS for the last 28 days, for the load ratio. */
+  recentLoad?: { date: string; tss: number }[];
+  checkin?: (Checkin & { bodyMap: BodySpot[]; at: string | null }) | null;
   sessions: StateSession[];
   evaluation: Pick<Evaluation, "cards"> | null;
   daily: StateInsight | null;
@@ -46,11 +54,15 @@ export function buildAthleteState(i: StateInput): AthleteState {
     .filter((c) => c.state === "open" || c.state === "working")
     .slice(0, 3)
     .map((c) => ({ key: c.key, title: c.title, severity: c.severity, action: c.chosenAction }));
+  const readiness = readinessFor(i.date, i.health);
+  const checkin = i.checkin ?? null;
   return {
     date: i.date,
     engineVersion: ENGINE_VERSION,
     load: i.load ? { ctl: r1(i.load.ctl) ?? 0, atl: r1(i.load.atl) ?? 0, tsb: r1(i.load.tsb) ?? 0, ramp7: r1(i.load.ramp7) } : null,
-    readiness: readinessFor(i.date, i.health),
+    readiness,
+    score: readiness2(readiness, { acwr: i.recentLoad ? acwr(i.recentLoad, i.date) : null, tsb: i.load?.tsb ?? null }, checkin),
+    checkin,
     plan: { today: i.sessions.filter((s) => s.date === i.date), tomorrow: i.sessions.filter((s) => s.date === tomorrow) },
     insights: { daily: i.daily, top },
     nextRace: i.nextRace ? { ...i.nextRace, daysTo: daysBetween(i.date, i.nextRace.date) } : null,

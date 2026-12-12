@@ -412,3 +412,27 @@ tr.current td { background: var(--sunk); font-weight: 600; }
 .health-bad { border-color: var(--hard); border-left: 4px solid var(--hard); }
 .health-bad h3 { color: var(--hard); }
 .estimate { background: var(--sunk); border-radius: var(--r-md); padding: 8px 10px; }
+
+/* Sprint 10: readiness and check-in */
+.readiness { border-left: 4px solid var(--line); }
+.readiness.r-green { border-left-color: var(--easy); }
+.readiness.r-amber { border-left-color: var(--threshold); }
+.readiness.r-red { border-left-color: var(--hard); }
+.readiness-head { display: flex; gap: 14px; align-items: center; }
+.readiness-score .n { font-size: 40px; font-weight: 700; font-stretch: 75%; line-height: 1; }
+.r-green .readiness-score .n { color: var(--easy); }
+.r-amber .readiness-score .n { color: var(--threshold); }
+.r-red .readiness-score .n { color: var(--hard); }
+.readiness .parts { margin: 10px 0 0; padding-left: 18px; }
+.checkin { margin-top: 12px; border-top: 1px solid var(--line); padding-top: 10px; }
+.checkin > summary { cursor: pointer; font-weight: 600; font-size: 14px; }
+.checkin-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 240px), 1fr)); gap: 12px 20px; margin-top: 10px; }
+.checkin .field { border: 0; padding: 0; margin: 0; }
+.bodymap { margin-top: 10px; }
+.bodymap summary { cursor: pointer; }
+.spots { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); gap: 6px 16px; }
+.spot { display: grid; grid-template-columns: 1fr auto auto auto; gap: 6px; align-items: center; }
+.spot select, .notfeeling select { padding: 3px 4px; font-size: 13px; }
+.chips input[type="radio"] { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.chips input[type="radio"]:checked + span { background: var(--brand); color: var(--brand-ink); border-color: var(--brand); }
+.heat-note { border-left: 3px solid var(--threshold); padding-left: 8px; }

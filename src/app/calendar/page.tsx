@@ -13,8 +13,8 @@ import { getFlag } from "@/lib/data/settings.ts";
 
 export const dynamic = "force-dynamic";
 
-export default async function CalendarPage({ searchParams }: { searchParams: Promise<{ m?: string }> }) {
-  const { m } = await searchParams;
+export default async function CalendarPage({ searchParams }: { searchParams: Promise<{ m?: string; blocked?: string }> }) {
+  const { m, blocked } = await searchParams;
   const today = todayIso(TIME_ZONE);
   const monthStart = /^\d{4}-\d{2}$/.test(m ?? "") ? `${m}-01` : `${today.slice(0, 7)}-01`;
   const monthEnd = addDays(`${addDays(monthStart, 32).slice(0, 7)}-01`, -1);
@@ -56,7 +56,12 @@ export default async function CalendarPage({ searchParams }: { searchParams: Pro
       sessions={sessions}
       byPlan={match.byPlan}
       byAct={match.byAct}
-      top={<PlanChanges changes={changes} back={`/calendar?m=${monthStart.slice(0, 7)}`} />}
+      top={
+        <>
+          {blocked ? <p className="notice warn" role="alert">Not added: {blocked}</p> : null}
+          <PlanChanges changes={changes} back={`/calendar?m=${monthStart.slice(0, 7)}`} />
+        </>
+      }
     />
   );
 }

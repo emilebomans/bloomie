@@ -88,6 +88,7 @@ async function personalRisk(db: SupabaseClient, ctx: Ctx): Promise<Ctx["personal
     {
       health: ctx.days.map((d) => ({ date: d.date, hrvMs: d.hrv, restingHr: d.rhr, sleepH: d.sleepH, stress: d.stress })),
       load: ctx.load.map((l) => ({ date: l.date, tss: l.tss, tsb: l.tsb })),
+      logs: ctx.logs,
       badDays: bad,
     },
     ctx.today,
