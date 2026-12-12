@@ -15,7 +15,7 @@ import type { Readiness } from "../metrics/readiness.ts";
 import { easyRun, longRun, scaled, totals, workoutByKey, type PlanZones, type SessionType, type Workout } from "./library.ts";
 
 export const REST: Workout = { key: "rest", name: "Rest day", type: "rest", sport: "training", group: "Other", summary: "No training. Walk if you like.", blocks: [] };
-const crossEasy = (min: number): Workout => {
+export const crossEasy = (min: number): Workout => {
   const w = workoutByKey("cross_45") as Workout;
   return { ...w, key: `cross_${min}`, name: `Easy cross-training ${min} min`, blocks: [{ kind: "active", label: "Easy, under LT1, no impact", seconds: min * 60, zone: "easy" }] };
 };

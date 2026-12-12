@@ -90,7 +90,7 @@ export async function loadPredictions(db: SupabaseClient, ctx: Ctx): Promise<Pre
     forecast: { history, ahead, to, event: aRace, verdict: aRace ? raceDayVerdict(ahead, aRace.date) : null, planned: sessions.length > 0 },
     hrv: { trend: trend(ctx.days.map((d) => ({ date: d.date, value: d.hrv })), today), band: r.hrv.bandLow !== null && r.hrv.bandHigh !== null ? [r.hrv.bandLow, r.hrv.bandHigh] : null },
     rhr: { trend: trend(ctx.days.map((d) => ({ date: d.date, value: d.rhr })), today), baseline: r.restingHr.baseline30 },
-    risk: riskReport({ health: ctx.days.map((d) => ({ date: d.date, hrvMs: d.hrv, restingHr: d.rhr, sleepH: d.sleepH, stress: d.stress })), load: ctx.load.map((l) => ({ date: l.date, tss: l.tss, tsb: l.tsb })), badDays: bad }, today),
+    risk: riskReport({ health: ctx.days.map((d) => ({ date: d.date, hrvMs: d.hrv, restingHr: d.rhr, sleepH: d.sleepH, stress: d.stress })), load: ctx.load.map((l) => ({ date: l.date, tss: l.tss, tsb: l.tsb })), badDays: bad, logs: ctx.logs }, today),
     calibration: calibrate(((lacRes.data ?? []) as { mmol: number; pace_s_per_km: number | null }[]).map((x) => ({ mmol: Number(x.mmol), paceSPerKm: num(x.pace_s_per_km) })), cs?.csMps ?? null),
     worked,
   };

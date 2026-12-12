@@ -8,9 +8,12 @@
 //    quality today when they are strong (the morning rules' own thresholds).
 //  - No quality sessions on back-to-back days (a planned am/pm double day is one day).
 //  - At most 2 runs and 3 sessions a day.
+//  - At most 2 hard days in a row (a day with quality or a long run is hard).
+//  - No running while a sore spot on the legs or lower back is at 3/5 or worse.
 //  - A week's planned running may not go past 110% of the plan's target for
-//    that week, or, without a plan, past 120% of your last 4 weeks plus 30 min.
-import { daysBetween } from "../metrics/dates.ts";
+//    that week (the plan itself rises at most 8% a week), or, without a plan,
+//    past 108% of your last 4 weeks plus 30 min.
+import { addDays, daysBetween } from "../metrics/dates.ts";
 import { mondayOf } from "../shared/format.ts";
 import { totals, workoutByKey, type PlanZones, type SessionType, type Workout } from "../plan/library.ts";
 import { REST } from "../plan/rules.ts";
@@ -33,6 +36,8 @@ export type GuardState = {
   /** Average running hours a week over the last 4 weeks. */
   recentRunHours: number;
   zones: PlanZones;
+  /** From this morning's check-in: no running through `until` because of a sore spot. */
+  soreSpot?: { label: string; until: string } | null;
 };
 
 export type Check = { ok: boolean; problems: string[]; summary: string };
@@ -130,6 +135,22 @@ export function checkChange(c: Change, st: GuardState): Check {
     }
   }
 
+  // At most 2 hard days in a row.
+  const HARD_DAY: SessionType[] = [...QUALITY, "long"];
+  const hardDays = new Set(live.filter((o) => HARD_DAY.includes(o.type)).map((o) => o.date));
+  for (const s of touched) {
+    if (!HARD_DAY.includes(s.type)) continue;
+    let run = 1;
+    for (let d = addDays(s.date, -1); hardDays.has(d); d = addDays(d, -1)) run++;
+    for (let d = addDays(s.date, 1); hardDays.has(d); d = addDays(d, 1)) run++;
+    if (run > 2) problems.push(`${s.title} on ${day(s.date)} would make ${run} hard days in a row; keep it to 2.`);
+  }
+
+  // A sore spot from the check-in: no running until it settles.
+  if (st.soreSpot) {
+    for (const s of touched) if (s.running && s.date <= st.soreSpot.until && (harder || c.kind === "move")) problems.push(`Sore ${st.soreSpot.label}: no running until ${day(st.soreSpot.until)}.`);
+  }
+
   // Per-day limits.
   for (const s of touched) {
     const same = live.filter((o) => o.date === s.date);
@@ -142,10 +163,10 @@ export function checkChange(c: Change, st: GuardState): Check {
     for (const mon of new Set(touched.map((s) => mondayOf(s.date)))) {
       const sec = live.filter((o) => o.running && mondayOf(o.date) === mon).reduce((a, o) => a + o.seconds, 0);
       const target = st.weekTargets[mon];
-      const cap = target ? target * 1.1 : st.recentRunHours * 1.2 + 0.5;
+      const cap = capFor(mon, st);
       if (sec / 3600 > cap + 1e-6) {
         problems.push(
-          `Week of ${day(mon)} would have ${(sec / 3600).toFixed(1)} h of running, over the ${cap.toFixed(1)} h limit (${target ? `110% of the plan's ${target} h` : `120% of your recent ${st.recentRunHours.toFixed(1)} h a week, plus 30 min`}).`,
+          `Week of ${day(mon)} would have ${(sec / 3600).toFixed(1)} h of running, over the ${cap.toFixed(1)} h limit (${target ? `110% of the plan's ${target} h` : `108% of your recent ${st.recentRunHours.toFixed(1)} h a week, plus 30 min`}).`,
         );
       }
     }
@@ -155,7 +176,7 @@ export function checkChange(c: Change, st: GuardState): Check {
 
 /** For the prompt: the weekly cap the coach is held to. */
 export function capFor(mon: string, st: GuardState): number {
-  return st.weekTargets[mon] ? st.weekTargets[mon] * 1.1 : st.recentRunHours * 1.2 + 0.5;
+  return st.weekTargets[mon] ? st.weekTargets[mon] * 1.1 : st.recentRunHours * 1.08 + 0.5;
 }
 
 

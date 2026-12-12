@@ -68,7 +68,7 @@ test("weekly running is capped at 110% of the plan's target", () => {
   assert.equal(c.ok, false);
   assert.match(c.problems.join(), /over the 5\.0 h limit \(110% of the plan's 4\.5 h\)/);
   const noPlan = checkChange({ kind: "add", date: "2026-12-19", workout_key: "easy_30", reason: "More" }, state({ weekTargets: {}, recentRunHours: 1 }));
-  assert.match(noPlan.problems.join(), /120% of your recent 1\.0 h a week/);
+  assert.match(noPlan.problems.join(), /108% of your recent 1\.0 h a week/);
 });
 
 test("double threshold days only as a morning and afternoon pair", () => {
@@ -154,4 +154,19 @@ test("when every provider fails, the error names each one", async () => {
 
 test("without any key the coach says it isn't connected", async () => {
   await assert.rejects(coachTurn({} as never, TODAY, [], "hi", []), CoachUnavailable);
+});
+
+test("no more than 2 hard days in a row", () => {
+  // Thu 17 threshold, Sun 20 long: moving the long run to Fri 18 next to a threshold on Thu and adding one Sat would make 3.
+  const st = state({ weekTargets: { "2026-12-14": 9 } });
+  st.sessions.push(s(7, "2026-12-19", "long", 3600, 45));
+  const c = checkChange({ kind: "swap", session_id: 4, workout_key: "long_75", reason: "More long" }, st);
+  assert.match(c.problems.join(), /\d hard days in a row; keep it to 2/);
+});
+
+test("a sore spot blocks added running until it settles", () => {
+  const c = checkChange({ kind: "add", date: "2026-12-15", workout_key: "easy_30", reason: "Extra" }, state({ weekTargets: { "2026-12-14": 9 }, soreSpot: { label: "left calf", until: "2026-12-16" } }));
+  assert.match(c.problems.join(), /Sore left calf: no running until/);
+  const later = checkChange({ kind: "add", date: "2026-12-19", workout_key: "easy_30", reason: "Extra" }, state({ weekTargets: { "2026-12-14": 9 }, soreSpot: { label: "left calf", until: "2026-12-16" } }));
+  assert.ok(!later.problems.some((p) => p.startsWith("Sore")));
 });
