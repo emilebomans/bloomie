@@ -19,6 +19,8 @@ import { SEVERITY } from "@/components/insights/InsightCard.tsx";
 import { applyMorningRules, loadSessions, planZones } from "@/lib/data/plan.ts";
 import { matchPlan } from "@/engine/plan/compliance.ts";
 import { SessionCard } from "@/components/plan/SessionCard.tsx";
+import { recentPlanChanges } from "@/lib/data/plan-changes.ts";
+import { PlanChanges } from "@/components/plan/PlanChanges.tsx";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60; // room for the "Sync now" action
@@ -95,10 +97,11 @@ export default async function Today() {
     morning = null;
   }
   const tomorrow = addDays(today, 1);
-  const [planned, todayActs, nextEvent] = await Promise.all([
+  const [planned, todayActs, nextEvent, changes] = await Promise.all([
     loadSessions(supabase, today, tomorrow),
     supabase.from("activities").select("id, local_date, sport, duration_s, tss").eq("local_date", today),
     supabase.from("events").select("name, date, priority").gte("date", today).order("priority").order("date").limit(1),
+    recentPlanChanges(supabase, { limit: 2, sinceDays: 2 }),
   ]);
   const pz = planZones(zones);
   const todayPlan = planned.filter((x) => x.date === today);
@@ -163,6 +166,8 @@ export default async function Today() {
           </div>
         ) : null}
       </section>
+
+      <PlanChanges changes={changes} back="/" />
 
       <section className="panel" aria-label="Readiness">
         <h3>Recovery</h3>

@@ -7,6 +7,8 @@ import { hrBands, latestZones } from "@/lib/data/zones.ts";
 import { CalendarView, type Act, type Health, type Lap, type Load } from "@/components/CalendarView.tsx";
 import { loadSessions } from "@/lib/data/plan.ts";
 import { matchPlan } from "@/engine/plan/compliance.ts";
+import { recentPlanChanges } from "@/lib/data/plan-changes.ts";
+import { PlanChanges } from "@/components/plan/PlanChanges.tsx";
 
 export const dynamic = "force-dynamic";
 
@@ -31,7 +33,7 @@ export default async function CalendarPage({ searchParams }: { searchParams: Pro
     latestZones(db),
   ]);
   const activities = (acts.data ?? []) as Act[];
-  const sessions = await loadSessions(db, gridStart, gridEnd);
+  const [sessions, changes] = await Promise.all([loadSessions(db, gridStart, gridEnd), recentPlanChanges(db, { limit: 3, sinceDays: 7 })]);
   const match = matchPlan(
     sessions.map((x) => ({ id: x.id, date: x.date, type: x.session_type, seconds: x.planned_duration_s, tss: x.planned_tss, status: x.status })),
     activities.map((a) => ({ id: a.id, date: a.local_date, sport: a.sport, seconds: a.duration_s === null ? null : Number(a.duration_s), tss: a.tss === null ? null : Number(a.tss) })),
@@ -53,6 +55,7 @@ export default async function CalendarPage({ searchParams }: { searchParams: Pro
       sessions={sessions}
       byPlan={match.byPlan}
       byAct={match.byAct}
+      top={<PlanChanges changes={changes} back={`/calendar?m=${monthStart.slice(0, 7)}`} />}
     />
   );
 }

@@ -5,6 +5,7 @@ import { num } from "../../engine/shared/format.ts";
 import { hrBands, latestZones, type ZoneRow } from "./zones.ts";
 import { totals, workoutByKey, type PlanZones, type SessionType, type Workout } from "../../engine/plan/library.ts";
 import { morningRules, type DaySession } from "../../engine/plan/rules.ts";
+import { applyPlanChange, type PlanOp } from "./plan-changes.ts";
 import type { PlanWeek } from "../../engine/plan/generator.ts";
 
 export type SessionRow = {
@@ -93,6 +94,8 @@ export async function applyMorningRules(db: SupabaseClient, today: string, userI
   const out = morningRules(day, { readiness: readinessFor(today, hist), tsb, illness, pain }, z);
 
   let changed = 0;
+  const ops: PlanOp[] = [];
+  const reasons: string[] = [];
   for (const a of out) {
     const r = pending.find((x) => x.id === a.id) as SessionRow;
     const patch: Record<string, unknown> = { adjusted_on: today };
@@ -109,10 +112,17 @@ export async function applyMorningRules(db: SupabaseClient, today: string, userI
       patch.planned_tss = t.tss;
       patch.reason = a.reason;
       patch.rule = a.rule;
-      patch.updated_at = new Date().toISOString();
+      if (a.reason) reasons.push(a.reason);
     }
-    const { error: upErr } = await db.from("plan_sessions").update(patch).eq("id", a.id);
-    if (upErr) throw new Error(`Morning rules: ${upErr.message}`);
+    ops.push({ op: "update", table: "plan_sessions", id: a.id, patch });
+  }
+  // Sessions the rules only looked at change nothing but adjusted_on, so they leave no version.
+  if (ops.length) {
+    try {
+      await applyPlanChange(db, ops, { source: "rule", reason: [...new Set(reasons)].join(" ") || null, userId });
+    } catch (e) {
+      throw new Error(`Morning rules: ${e instanceof Error ? e.message : String(e)}`);
+    }
   }
   return { checked: out.length, changed, waiting: false };
 }

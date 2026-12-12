@@ -9,6 +9,7 @@ import { planZones, SESSION_COLS, type SessionRow } from "@/lib/data/plan.ts";
 import { generatePlan, TEMPLATES, type PlanSettings, type TemplateKey } from "@/engine/plan/generator.ts";
 import { totals, workoutByKey } from "@/engine/plan/library.ts";
 import { GOAL_DEFAULTS } from "@/engine/plan/goals.ts";
+import { applyPlanChange, undoPlanChange, type PlanOp } from "@/lib/data/plan-changes.ts";
 
 const ISO = /^\d{4}-\d{2}-\d{2}$/;
 const str = (f: FormData, k: string, max = 200) => String(f.get(k) ?? "").trim().slice(0, max);
@@ -30,8 +31,10 @@ function done(path = "/plan", hash = "") {
   revalidatePath("/plan");
   revalidatePath("/calendar");
   revalidatePath("/");
+  revalidatePath("/plan/history");
   redirect(`${path}${hash}`);
 }
+const back = (f: FormData) => (str(f, "back", 40) === "calendar" ? "/calendar" : "/");
 
 // ---------- Events ----------
 
@@ -124,16 +127,11 @@ export async function createPlan(f: FormData) {
   const plan = generatePlan(settings, z);
   if (!plan.weeks.length) redirect("/plan?error=plan#new-plan");
 
-  // One active plan: archive the old one and clear its sessions from the new start on.
-  const { data: old } = await db.from("plans").select("id").eq("status", "active");
-  for (const p of old ?? []) {
-    await db.from("plans").update({ status: "archived" }).eq("id", p.id);
-    await db.from("plan_sessions").delete().eq("plan_id", p.id).gte("date", startDate).eq("status", "planned");
-  }
   const name = str(f, "name", 120) || (event ? `${t.label}: ${event.name}` : `${t.label}, ${plan.weeks.length} weeks`);
   const { data: inserted, error } = await db
     .from("plans")
-    .insert({ name, template, event_id: event?.id ?? null, start_date: startDate, end_date: addDays(plan.weeks[plan.weeks.length - 1].week_start, 6), settings, weeks: plan.weeks })
+    // Saved archived, then made active inside the plan change, so an undo archives it again.
+    .insert({ name, template, event_id: event?.id ?? null, start_date: startDate, end_date: addDays(plan.weeks[plan.weeks.length - 1].week_start, 6), settings, weeks: plan.weeks, status: "archived" })
     .select("id")
     .single();
   if (error || !inserted) throw new Error(`Could not save the plan: ${error?.message}`);
@@ -151,9 +149,21 @@ export async function createPlan(f: FormData) {
     planned_tss: s.tss,
     created_by: "rules",
   }));
-  for (let i = 0; i < rows.length; i += 200) {
-    const { error: e2 } = await db.from("plan_sessions").insert(rows.slice(i, i + 200));
-    if (e2) throw new Error(`Could not save the sessions: ${e2.message}`);
+  // One active plan: archive the old one and clear its planned sessions from the new start on.
+  const ops: PlanOp[] = [];
+  const { data: old } = await db.from("plans").select("id").eq("status", "active");
+  for (const p of (old ?? []) as { id: number }[]) {
+    ops.push({ op: "update", table: "plans", id: p.id, patch: { status: "archived" } });
+    const { data: gone } = await db.from("plan_sessions").select("id").eq("plan_id", p.id).gte("date", startDate).eq("status", "planned");
+    const ids = ((gone ?? []) as { id: number }[]).map((r) => r.id);
+    if (ids.length) ops.push({ op: "delete", table: "plan_sessions", ids });
+  }
+  ops.push({ op: "insert", table: "plan_sessions", rows });
+  ops.push({ op: "update", table: "plans", id: inserted.id, patch: { status: "active" } });
+  try {
+    await applyPlanChange(db, ops, { source: "you", summary: `New plan: ${name} (${rows.length} sessions)`, planId: inserted.id });
+  } catch (e) {
+    throw new Error(`Could not save the sessions: ${e instanceof Error ? e.message : String(e)}`);
   }
   done("/plan", "#atp");
 }
@@ -161,8 +171,9 @@ export async function createPlan(f: FormData) {
 export async function archivePlan(f: FormData) {
   const id = int(f, "id", 1, Number.MAX_SAFE_INTEGER, 0);
   const db = await createClient();
-  await db.from("plans").update({ status: "archived" }).eq("id", id);
-  await db.from("plan_sessions").delete().eq("plan_id", id).gte("date", todayIso(TIME_ZONE)).eq("status", "planned");
+  const { data: gone } = await db.from("plan_sessions").select("id").eq("plan_id", id).gte("date", todayIso(TIME_ZONE)).eq("status", "planned");
+  const ids = ((gone ?? []) as { id: number }[]).map((r) => r.id);
+  await applyPlanChange(db, [{ op: "update", table: "plans", id, patch: { status: "archived" } }, ...(ids.length ? [{ op: "delete" as const, table: "plan_sessions" as const, ids }] : [])], { source: "you", planId: id });
   done("/plan");
 }
 
@@ -176,7 +187,7 @@ export async function addWorkout(f: FormData) {
   const z = planZones(await latestZones(db));
   const t = totals(w, z);
   const slot = ["am", "pm", "single"].includes(str(f, "slot", 6)) ? str(f, "slot", 6) : "single";
-  const { error } = await db.from("plan_sessions").insert({
+  await applyPlanChange(db, [{ op: "insert", table: "plan_sessions", rows: [{
     date,
     slot,
     session_type: w.type,
@@ -187,8 +198,7 @@ export async function addWorkout(f: FormData) {
     planned_distance_m: w.sport === "running" ? t.metres : null,
     planned_tss: t.tss,
     created_by: "user",
-  });
-  if (error) throw new Error(`Could not add it: ${error.message}`);
+  }] }], { source: "you" });
   done("/calendar", `?m=${date.slice(0, 7)}`);
 }
 
@@ -196,16 +206,14 @@ export async function setSessionStatus(f: FormData) {
   const status = str(f, "status", 10);
   if (!["planned", "skipped"].includes(status)) throw new Error("Bad status");
   const db = await createClient();
-  const { error } = await db.from("plan_sessions").update({ status, updated_at: new Date().toISOString() }).eq("id", int(f, "id", 1, Number.MAX_SAFE_INTEGER, 0));
-  if (error) throw new Error(error.message);
-  done(str(f, "back", 40) === "calendar" ? "/calendar" : "/");
+  await applyPlanChange(db, [{ op: "update", table: "plan_sessions", id: int(f, "id", 1, Number.MAX_SAFE_INTEGER, 0), patch: { status } }], { source: "you" });
+  done(back(f));
 }
 
 export async function deleteSession(f: FormData) {
   const db = await createClient();
-  const { error } = await db.from("plan_sessions").delete().eq("id", int(f, "id", 1, Number.MAX_SAFE_INTEGER, 0));
-  if (error) throw new Error(error.message);
-  done(str(f, "back", 40) === "calendar" ? "/calendar" : "/");
+  await applyPlanChange(db, [{ op: "delete", table: "plan_sessions", ids: [int(f, "id", 1, Number.MAX_SAFE_INTEGER, 0)] }], { source: "you" });
+  done(back(f));
 }
 
 /** Put back what the morning rules changed. The rules don't look at it again today. */
@@ -216,9 +224,7 @@ export async function keepOriginal(f: FormData) {
   const s = data as SessionRow | null;
   if (!s?.original) done("/");
   const o = (s as SessionRow).original as NonNullable<SessionRow["original"]>;
-  const { error } = await db
-    .from("plan_sessions")
-    .update({
+  await applyPlanChange(db, [{ op: "update", table: "plan_sessions", id, patch: {
       session_type: o.session_type,
       title: o.title,
       structure: o.structure,
@@ -229,9 +235,14 @@ export async function keepOriginal(f: FormData) {
       rule: "kept",
       reason: `You kept the original session. The rules had said: ${(s as SessionRow).reason ?? ""}`.slice(0, 500),
       adjusted_on: todayIso(TIME_ZONE),
-      updated_at: new Date().toISOString(),
-    })
-    .eq("id", id);
-  if (error) throw new Error(error.message);
+  } }], { source: "you", summary: `Kept the original ${o.title ?? "session"}`, reason: (s as SessionRow).reason });
   done("/");
+}
+
+/** Undo one plan change. It goes through applyPlanChange too, so the undo can be undone. */
+export async function undoChange(f: FormData) {
+  const db = await createClient();
+  await undoPlanChange(db, int(f, "version", 1, Number.MAX_SAFE_INTEGER, 0), "you");
+  const to = str(f, "back", 80);
+  done(to.startsWith("/") && !to.startsWith("//") ? to : "/");
 }
