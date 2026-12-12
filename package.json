@@ -5,7 +5,7 @@
   "description": "Personal training dashboard and auto-coach on Garmin data, Norwegian-method style.",
   "type": "module",
   "engines": {
-    "node": ">=22.18"
+    "node": "22.x"
   },
   "scripts": {
     "dev": "next dev",

@@ -143,11 +143,11 @@ test("a Gemini rate limit mid-turn falls over to Groq, with plain messages", asy
   );
 });
 
-test("when every provider fails, the turn fails with the last error", async () => {
+test("when every provider fails, the error names each one", async () => {
   await withFetch(
     () => new Response("down", { status: 503 }),
     async () => {
-      await assert.rejects(coachTurn({} as never, TODAY, [], "hi", [P("gemini"), P("groq")]), /No coach provider answered\. Groq 503/);
+      await assert.rejects(coachTurn({} as never, TODAY, [], "hi", [P("gemini"), P("groq")]), /No coach provider answered\. Gemini 503: down \| Groq 503: down/);
     },
   );
 });
