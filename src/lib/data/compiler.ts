@@ -17,6 +17,7 @@ import { latestZones } from "./zones.ts";
 import { activePlan, loadSessions, planZones, sessionWorkout, SESSION_COLS, type SessionRow } from "./plan.ts";
 import { applyPlanChange, type ChangeSource, type PlanOp } from "./plan-changes.ts";
 import { emitEvent } from "./events.ts";
+import { avoidList } from "./memory.ts";
 
 const n = (v: unknown): number | null => (v === null || v === undefined || v === "" || !Number.isFinite(Number(v)) ? null : Number(v));
 const own = (userId?: string) => (userId ? { user_id: userId } : {});
@@ -103,24 +104,26 @@ export type CompileRun = CompileResult & { versionId: number | null };
 /** Runs the compiler over [from, to] and saves its edits as one plan change (which you can undo). */
 export async function compileRange(
   db: SupabaseClient,
-  o: { today: string; from: string; to: string; source: ChangeSource; summary: (r: CompileResult) => string; passes?: { layout?: boolean; pick?: boolean }; userId?: string; dryRun?: boolean },
+  o: { today: string; from: string; to: string; source: ChangeSource; summary: (r: CompileResult) => string; passes?: { layout?: boolean; pick?: boolean }; userId?: string; dryRun?: boolean; extraBlocks?: AvailabilityBlock[] },
 ): Promise<CompileRun> {
-  const [rows, blocks, levels, zones, caps] = await Promise.all([
+  const [rows, blocks, levels, zones, caps, avoid] = await Promise.all([
     loadSessions(db, addDays(o.from, -7), addDays(o.to, 7)),
     loadBlocks(db, addDays(o.from, -3), o.to),
     loadLevels(db, o.today, o.userId),
     latestZones(db),
     weekCaps(db, o.today, o.from, o.to),
+    avoidList(db).catch(() => []),
   ]);
   const z = planZones(zones);
   const sessions = rows.map(toCSession).filter((s): s is CSession => s !== null);
-  const r = compile({ today: o.today, from: o.from, to: o.to, sessions, blocks, levels, zones: z, weekCaps: caps, passes: o.passes });
+  const r = compile({ today: o.today, from: o.from, to: o.to, sessions, blocks: [...blocks, ...(o.extraBlocks ?? [])], levels, zones: z, weekCaps: caps, passes: o.passes, avoid });
   if (o.dryRun || !r.edits.length) return { ...r, versionId: null };
   const byId = new Map(rows.map((x) => [x.id, x]));
   const ops: PlanOp[] = r.edits.map((e) => {
     const row = byId.get(e.id)!;
     const patch: Record<string, unknown> = { reason: e.reason.slice(0, 500), rule: `compiler.${e.rule}` };
     if (e.after.date !== e.before.date) patch.date = e.after.date;
+    if (e.after.slot !== e.before.slot) patch.slot = e.after.slot;
     if (e.after.status !== e.before.status) patch.status = e.after.status;
     if (e.after.workout.key !== e.before.workout.key || e.after.workout.name !== e.before.workout.name) Object.assign(patch, workoutPatch(e.after.workout, z, row), { variant: e.rule === "level" ? "productive" : null });
     patch.original = row.original ?? { session_type: row.session_type, title: row.title, structure: row.structure, planned_duration_s: row.planned_duration_s, planned_tss: row.planned_tss };
@@ -143,6 +146,27 @@ export function workoutPatch(w: Workout, z: PlanZones, row: Pick<SessionRow, "st
     planned_tss: t.tss,
     level: workoutLevel(w, z)?.level ?? null,
   };
+}
+
+export type NewBlock = { start: string; end: string; kind: AvailabilityBlock["kind"]; missing: Equipment[]; note: string | null };
+
+export const blockLabel = (b: NewBlock) => (b.kind === "travel" ? `Travel${b.note ? ` (${b.note})` : ""}` : b.kind === "illness" ? "Ill" : `Heavy work week${b.note ? ` (${b.note})` : ""}`);
+
+/** What a block would change, without saving anything (for the coach's week card). */
+export async function previewBlock(db: SupabaseClient, b: NewBlock, today: string): Promise<CompileRun> {
+  const from = b.start < today ? today : b.start;
+  return compileRange(db, { today, from, to: addDays(b.end, b.kind === "illness" ? 3 : 0), source: "coach", passes: { layout: true, pick: false }, dryRun: true, extraBlocks: [{ id: -1, ...b }], summary: () => "" });
+}
+
+/** Saves a block and rebuilds the days around it as one plan change. */
+export async function addBlockAndCompile(db: SupabaseClient, b: NewBlock, source: ChangeSource, today: string): Promise<CompileRun> {
+  const { data, error } = await db.from("availability_blocks").insert({ start_date: b.start, end_date: b.end, kind: b.kind, missing: b.kind === "travel" ? b.missing : [], note: b.note }).select("id").single();
+  if (error) throw new Error(error.message);
+  const from = b.start < today ? today : b.start;
+  const r = await compileRange(db, { today, from, to: addDays(b.end, b.kind === "illness" ? 3 : 0), source, passes: { layout: true, pick: false }, summary: (x) => `${blockLabel(b)}, ${shortDay(b.start)}–${shortDay(b.end)}: ${x.edits.length} change${x.edits.length === 1 ? "" : "s"}` });
+  if (r.versionId) await db.from("availability_blocks").update({ version_id: r.versionId }).eq("id", (data as { id: number }).id);
+  await emitEvent(db, { type: "block.added", source, payload: { ...b, changes: r.edits.length, summary: `${blockLabel(b)}: ${r.edits.length} changes` } });
+  return r;
 }
 
 // ---------- jobs ----------

@@ -50,6 +50,8 @@ export type CompileInput = {
   /** Running hours allowed per week (by Monday). */
   weekCaps: Record<string, number>;
   passes?: { layout?: boolean; pick?: boolean };
+  /** Days you've asked to keep free, from confirmed memory facts (Sprint 13). */
+  avoid?: { weekday: number; slot: "pm" | "any"; text: string }[];
 };
 
 export type SessionEdit = { id: number; before: CSession; after: CSession; rule: "block" | "level" | "repair" | "move"; reason: string };
@@ -169,6 +171,18 @@ export function compile(input: CompileInput): CompileResult {
         set(s.id, { workout: isRun(s) ? easyRun(45) : { ...s.workout, blocks: [{ kind: "active", label: "Shortened", seconds: 45 * 60, zone: "easy" }], name: `${s.workout.name}, 45 min` } }, "block", `Heavy work week${label}: 45 min at most.`);
       }
     }
+    // Days you've asked to keep free: the session moves to a free day of the week (an evening one to the morning).
+    for (const a of input.avoid ?? []) {
+      for (const s of list().filter((o) => editable(o) && !edits.has(o.id) && o.type !== "rest" && new Date(`${o.date}T00:00:00Z`).getUTCDay() === a.weekday && (a.slot === "any" || o.slot === "pm"))) {
+        const others = list().filter((o) => o.date === s.date && o.id !== s.id && o.status === "planned");
+        if (a.slot === "pm" && !others.length) {
+          set(s.id, { slot: "am" }, "move", `You asked to ${a.text.toLowerCase()}: moved to the morning.`);
+          continue;
+        }
+        if (!relocate(s, `You asked to ${a.text.toLowerCase()}`, true)) problems.push(`Couldn't move ${s.workout.name} off ${dayLabel(s.date)}: no free day that week fits the rules.`);
+      }
+    }
+
     // Coming back after illness: three easier days.
     for (const b of input.blocks.filter((x) => x.kind === "illness")) {
       for (let i = 1; i <= 3; i++) {
@@ -245,19 +259,21 @@ export function compile(input: CompileInput): CompileResult {
   for (const [id, e] of edits) {
     const b = orig.get(id)!;
     const a = cur.get(id)!;
-    if (b.date === a.date && b.status === a.status && b.workout.key === a.workout.key && b.workout.name === a.workout.name) continue;
+    if (b.date === a.date && b.slot === a.slot && b.status === a.status && b.workout.key === a.workout.key && b.workout.name === a.workout.name) continue;
     out.push({ id, before: b, after: { ...a }, rule: e.rule, reason: e.reason });
   }
   out.sort((x, y) => x.after.date.localeCompare(y.after.date) || x.id - y.id);
   return { edits: out, lines: out.map(describeEdit), problems };
 
   /** Move a key session to a free day of its week; the easy run there takes its place (or is dropped). */
-  function relocate(s: CSession, why: string): boolean {
+  function relocate(s: CSession, why: string, emptyOnly = false): boolean {
     const mon = mondayOf(s.date);
+    const avoided = (d: string) => (input.avoid ?? []).some((a) => a.slot === "any" && new Date(`${d}T00:00:00Z`).getUTCDay() === a.weekday);
     for (let i = 0; i < 7; i++) {
       const d = addDays(mon, i);
-      if (d === s.date || d < today || d < from || d > to || blockOn(d)) continue;
+      if (d === s.date || d < today || d < from || d > to || blockOn(d) || avoided(d)) continue;
       const there = list().filter((o) => o.date === d && o.status === "planned");
+      if (emptyOnly && there.length) continue;
       if (there.some((o) => !editable(o) || HARD_DAY.includes(o.type) || o.type === "strength")) continue;
       const trial = list().map((o) => (o.id === s.id ? { ...o, date: d } : there.some((t) => t.id === o.id) ? { ...o, status: "skipped" } : o));
       const was = new Set(scheduleProblems(list(), z, input.weekCaps).map((p) => p.key));
@@ -276,5 +292,6 @@ export function describeEdit(e: SessionEdit): string {
   const a = e.after;
   if (a.status === "skipped" && b.status !== "skipped") return `${dayLabel(b.date)}: ${b.workout.name} dropped. ${e.reason}`;
   if (a.date !== b.date) return `${b.workout.name}: ${dayLabel(b.date)} → ${dayLabel(a.date)}. ${e.reason}`;
+  if (a.slot !== b.slot) return `${dayLabel(a.date)}: ${b.workout.name}, ${b.slot === "pm" ? "evening" : b.slot} → ${a.slot === "am" ? "morning" : a.slot}. ${e.reason}`;
   return `${dayLabel(a.date)}: ${b.workout.name} → ${a.workout.name}. ${e.reason}`;
 }

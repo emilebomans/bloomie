@@ -6,6 +6,11 @@ import { FLAGS, getFlags, type FlagName } from "@/lib/data/settings.ts";
 import { recentEvents } from "@/lib/data/events.ts";
 import { backfillSummaries, saveTrainingPlace, toggleFlag } from "../actions.ts";
 import { trainingPlace } from "@/lib/weather.ts";
+import { McpToken } from "@/components/McpToken.tsx";
+import { limits } from "@/lib/coach/budget.ts";
+import { todayIso } from "@/engine/metrics/dates.ts";
+import { TIME_ZONE } from "@/lib/env.ts";
+import { headers } from "next/headers";
 import { SOURCE_LABEL, when } from "@/components/plan/PlanChanges.tsx";
 
 export const dynamic = "force-dynamic";
@@ -15,14 +20,20 @@ export const maxDuration = 60;
 export default async function SystemPage({ searchParams }: { searchParams: Promise<{ saved?: string; error?: string; n?: string; why?: string }> }) {
   const { saved, error, n, why } = await searchParams;
   const db = await createClient();
-  const [health, flags, events, place, sums, acts] = await Promise.all([
+  const [health, flags, events, place, sums, acts, usage, tokenRow, h] = await Promise.all([
     systemHealth(db),
     getFlags(db),
     recentEvents(db, 25),
     trainingPlace(db),
     db.from("activity_summaries").select("activity_id", { count: "exact", head: true }).neq("model", "template"),
     db.from("activities").select("id", { count: "exact", head: true }),
+    db.from("provider_usage").select("provider, requests, tokens").eq("day", todayIso(TIME_ZONE)),
+    db.from("settings").select("updated_at").eq("key", "mcp.token_hash").maybeSingle(),
+    headers(),
   ]);
+  const lim = limits();
+  const used = new Map(((usage.data ?? []) as { provider: string; requests: number; tokens: number }[]).map((u) => [u.provider, u]));
+  const mcpUrl = `https://${h.get("host") ?? "bloomie-emile-bomans-projects.vercel.app"}/api/mcp`;
   const required = new Set<string>(REQUIRED_KEYS);
   return (
     <main className="narrow">
@@ -117,6 +128,28 @@ export default async function SystemPage({ searchParams }: { searchParams: Promi
         <form action={backfillSummaries}>
           <button type="submit" className="small-btn">Write the next 12, newest first</button>
         </form>
+      </section>
+
+      <section className="panel" aria-label="Free models today">
+        <h3>Free models today</h3>
+        <p className="small muted">Requests used against each daily budget (set GEMINI_DAILY_REQUESTS, CLOUDFLARE_DAILY_REQUESTS or GROQ_DAILY_REQUESTS to change). When all are used up, the coach says so and comes back tomorrow.</p>
+        <table className="small">
+          <tbody>
+            {(["gemini", "cloudflare", "groq"] as const).map((p) => (
+              <tr key={p}>
+                <td>{p === "gemini" ? "Gemini" : p === "cloudflare" ? "Cloudflare Workers AI" : "Groq"}</td>
+                <td>{used.get(p)?.requests ?? 0} of {lim[p]} requests</td>
+                <td className="muted">{used.get(p) ? `${Math.round(Number(used.get(p)!.tokens) / 1000)}k tokens` : ""}{p === "cloudflare" && !health.keys.CLOUDFLARE_AI_TOKEN ? "not set up (optional)" : ""}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </section>
+
+      <section className="panel" aria-label="MCP">
+        <h3>Read your data from Claude or ChatGPT (MCP)</h3>
+        <p className="small muted">A read-only server at <code>{mcpUrl}</code> with four tools: get_state, get_activities, get_plan and get_insights. {tokenRow.data ? `Token made ${String((tokenRow.data as { updated_at: string }).updated_at).slice(0, 10)}.` : "No token yet."}</p>
+        <McpToken url={mcpUrl} hasToken={!!tokenRow.data} />
       </section>
 
       <section className="panel" aria-label="Activity log">

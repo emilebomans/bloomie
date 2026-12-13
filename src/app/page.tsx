@@ -30,6 +30,9 @@ import { zoneSuggestion } from "@/engine/plan/zone-suggest.ts";
 import { sessionWorkout } from "@/lib/data/plan.ts";
 import { ReplanCard, VariantPicker, ZoneCard } from "@/components/plan/AdaptiveCards.tsx";
 import type { Workout } from "@/engine/plan/library.ts";
+import { notesForToday } from "@/lib/data/notes.ts";
+import { loadFacts } from "@/lib/data/memory.ts";
+import { CoachNotes } from "@/components/CoachNote.tsx";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60; // room for the "Sync now" action
@@ -116,13 +119,16 @@ export default async function Today({ searchParams }: { searchParams: Promise<{ 
   const ev = (nextEvent.data?.[0] ?? null) as { name: string; date: string; priority: string } | null;
 
   // Sprint 12: versions of today's key session, the weekly re-plan and suggested zones.
-  const [levels, readyRow, replan, estRows, dismissed] = await Promise.all([
+  const [levels, readyRow, replan, estRows, dismissed, notes, facts] = await Promise.all([
     loadLevels(supabase, today).catch(() => null),
     supabase.from("readiness_daily").select("color").eq("date", today).maybeSingle(),
     latestReplan(supabase, today).catch(() => null),
     supabase.from("threshold_estimates").select("date, quality, lthr, lt1_hr, lt2_mps").gte("date", addDays(today, -20)).order("date", { ascending: false }),
     supabase.from("settings").select("value").eq("key", "zones.dismissed").maybeSingle(),
+    notesForToday(supabase, today).catch(() => []),
+    loadFacts(supabase).catch(() => []),
   ]);
+  const remember = facts.find((f) => !f.confirmed && f.source === "behaviour") ?? null;
   const readiness = ((readyRow.data as { color: "green" | "amber" | "red" } | null)?.color ?? null);
   const variantsBy = new Map(
     todayPlan
@@ -188,6 +194,7 @@ export default async function Today({ searchParams }: { searchParams: Promise<{ 
 
       {q.blocked ? <p className="notice warn" role="alert" style={{ marginBottom: 12 }}>Not changed: {q.blocked}</p> : null}
       {q.zones ? <p className="notice" role="status" style={{ marginBottom: 12 }}>Zones updated. New sessions and targets use them from today.</p> : null}
+      <CoachNotes notes={notes} remember={remember} />
       {showSuggestion && zones ? <ZoneCard s={showSuggestion} current={{ lthr: zones.lthr }} /> : null}
       {replan ? <ReplanCard r={replan} /> : null}
 

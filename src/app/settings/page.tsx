@@ -43,6 +43,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
         <h1>Settings</h1>
         <div className="row" style={{ gap: 6 }}>
           <Link href="/settings/sports" className="button quiet">Sports</Link>
+          <Link href="/settings/memory" className="button quiet">What Bloomie knows</Link>
           <Link href="/settings/system" className="button quiet">System</Link>
         </div>
       </div>
