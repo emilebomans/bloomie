@@ -61,7 +61,7 @@ One engine that changes the plan, and adapts each key session to how you've been
 
 ## Tests
 
-165 pass (14 new):
+164 pass (13 new):
 - levels and rep variants
 - progression up, down, RPE and fade
 - seeding from history
