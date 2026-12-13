@@ -9,6 +9,7 @@ import { computeEstimates, isOutdoorRun, saveProfile } from "./thresholds.ts";
 import { computeDailyLoad, loadThresholdContext, scoreActivities, storeVo2, writeDailyLoad, writeScores, SCORE_COLS, type ScoreRow } from "./data/load.ts";
 import { emitEvent } from "./data/events.ts";
 import { refreshSummary } from "./summaries.ts";
+import { decayLevels, progressFromActivities, weeklyReplan } from "./data/compiler.ts";
 import { addDays } from "../engine/metrics/dates.ts";
 
 export type SyncOptions = {
@@ -121,6 +122,11 @@ export async function runSync(o: SyncOptions): Promise<SyncSummary> {
 
     // 6. Rolling threshold estimate for the last day of the window (never changes zones)
     await attempt(() => computeEstimates(db, userId, [o.to]), "threshold estimate", summary);
+
+    // 7. Levels from new graded sessions (re-picking the coming week if they moved), the slow fade, and the Sunday re-plan (Sprint 12)
+    await attempt(() => progressFromActivities(db, fresh.map((a) => a.id), o.to, userId), "progression levels", summary);
+    await attempt(() => decayLevels(db, o.to, userId), "level fade", summary);
+    await attempt(() => weeklyReplan(db, o.to, { userId }), "weekly re-plan", summary);
 
     must(await db.from("sync_runs").update({ finished_at: new Date().toISOString(), ok: true, summary }).eq("id", run.id));
     await emitEvent(db, { type: "sync.run", source: "sync", entity: "sync_run", entityId: run.id, payload: { ok: true, activities: summary.activities, healthDays: summary.healthDays, warnings: summary.warnings.length } }, userId);

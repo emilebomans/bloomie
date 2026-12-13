@@ -10,11 +10,14 @@ import { matchPlan } from "@/engine/plan/compliance.ts";
 import { recentPlanChanges } from "@/lib/data/plan-changes.ts";
 import { PlanChanges } from "@/components/plan/PlanChanges.tsx";
 import { getFlag } from "@/lib/data/settings.ts";
+import { loadBlocks } from "@/lib/data/compiler.ts";
+import { BlocksPanel } from "@/components/plan/BlocksPanel.tsx";
+import { CalendarDnD } from "@/components/plan/CalendarDnD.tsx";
 
 export const dynamic = "force-dynamic";
 
-export default async function CalendarPage({ searchParams }: { searchParams: Promise<{ m?: string; blocked?: string }> }) {
-  const { m, blocked } = await searchParams;
+export default async function CalendarPage({ searchParams }: { searchParams: Promise<{ m?: string; blocked?: string; replanned?: string }> }) {
+  const { m, blocked, replanned } = await searchParams;
   const today = todayIso(TIME_ZONE);
   const monthStart = /^\d{4}-\d{2}$/.test(m ?? "") ? `${m}-01` : `${today.slice(0, 7)}-01`;
   const monthEnd = addDays(`${addDays(monthStart, 32).slice(0, 7)}-01`, -1);
@@ -34,7 +37,12 @@ export default async function CalendarPage({ searchParams }: { searchParams: Pro
     latestZones(db),
   ]);
   const activities = (acts.data ?? []) as Act[];
-  const [sessions, changes] = await Promise.all([loadSessions(db, gridStart, gridEnd), getFlag(db, "undo_bar").then((on) => (on ? recentPlanChanges(db, { limit: 3, sinceDays: 7 }) : []))]);
+  const [sessions, changes, blocks, upcoming] = await Promise.all([
+    loadSessions(db, gridStart, gridEnd),
+    getFlag(db, "undo_bar").then((on) => (on ? recentPlanChanges(db, { limit: 3, sinceDays: 7 }) : [])),
+    loadBlocks(db, gridStart, gridEnd),
+    loadBlocks(db, today, addDays(today, 365)),
+  ]);
   const match = matchPlan(
     sessions.map((x) => ({ id: x.id, date: x.date, type: x.session_type, seconds: x.planned_duration_s, tss: x.planned_tss, status: x.status })),
     activities.map((a) => ({ id: a.id, date: a.local_date, sport: a.sport, seconds: a.duration_s === null ? null : Number(a.duration_s), tss: a.tss === null ? null : Number(a.tss) })),
@@ -56,9 +64,13 @@ export default async function CalendarPage({ searchParams }: { searchParams: Pro
       sessions={sessions}
       byPlan={match.byPlan}
       byAct={match.byAct}
+      blocks={blocks}
       top={
         <>
           {blocked ? <p className="notice warn" role="alert">Not added: {blocked}</p> : null}
+          {replanned ? <p className="notice" role="status">{replanned}</p> : null}
+          <BlocksPanel blocks={upcoming} today={today} />
+          <CalendarDnD />
           <PlanChanges changes={changes} back={`/calendar?m=${monthStart.slice(0, 7)}`} />
         </>
       }

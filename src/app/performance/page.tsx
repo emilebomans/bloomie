@@ -7,6 +7,8 @@ import { selectAll } from "@/lib/data/load.ts";
 import { sportFamily, type SportFamily } from "@/engine/shared/sports.ts";
 import { FAMILIES } from "@/engine/load/series.ts";
 import { speedAtVo2max, type RunBest } from "@/engine/metrics/sport-thresholds.ts";
+import { levelHistory, loadLevels } from "@/lib/data/compiler.ts";
+import { LevelsPanel } from "@/components/plan/LevelsPanel.tsx";
 
 export const dynamic = "force-dynamic";
 
@@ -25,6 +27,7 @@ export default async function PerformancePage({ searchParams }: { searchParams: 
     db.from("vo2max_readings").select("date, sport, value").order("date"),
     db.from("activity_profiles").select("local_date, best").gte("local_date", addDays(today, -120)),
   ]);
+  const [lv, lh] = await Promise.all([loadLevels(db, today).catch(() => null), levelHistory(db).catch(() => [])]);
   const present = FAMILIES.filter((f) => (sports as { sport: string }[]).some((a) => sportFamily(a.sport) === f));
   const v = speedAtVo2max(((runs.data ?? []) as { local_date: string; best: RunBest["best"] }[]).map((r) => ({ date: r.local_date, best: r.best })), today);
   return (
@@ -38,6 +41,7 @@ export default async function PerformancePage({ searchParams }: { searchParams: 
       lactate={(lac.data ?? []) as Lactate[]}
       vo2={(vo2.data ?? []) as Vo2Point[]}
       vVo2={v}
+      levels={lv ? <LevelsPanel levels={lv} history={lh} /> : null}
     />
   );
 }

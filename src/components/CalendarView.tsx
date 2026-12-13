@@ -38,11 +38,13 @@ export type CalendarData = {
   byAct?: Map<number, Match>;
   /** Shown under the header, e.g. recent plan changes with Undo. */
   top?: React.ReactNode;
+  /** Availability blocks, shaded on their days (Sprint 12). */
+  blocks?: { start: string; end: string; kind: string }[];
 };
 
 const SHOWN: Compliance[] = ["done", "partial", "off", "missed"];
 
-export function CalendarView({ monthStart, today, activities, laps, health, load, bands, sessions = [], byPlan = new Map(), byAct = new Map(), top }: CalendarData) {
+export function CalendarView({ monthStart, today, activities, laps, health, load, bands, sessions = [], byPlan = new Map(), byAct = new Map(), top, blocks = [] }: CalendarData) {
   const nextMonth = addDays(monthStart, 32).slice(0, 7);
   const prevMonth = addDays(monthStart, -1).slice(0, 7);
   const monthEnd = addDays(`${nextMonth}-01`, -1);
@@ -98,9 +100,10 @@ export function CalendarView({ monthStart, today, activities, laps, health, load
                 const dayPlan = weekPlan.filter((x) => x.date === d && !byPlan.get(x.id)?.activityId);
                 const h = healthBy.get(d);
                 const inMonth = d >= monthStart && d <= monthEnd;
-                const cls = ["day", inMonth ? "" : "out", d === today ? "today" : "", dayActs.length || dayPlan.length ? "" : "empty"].filter(Boolean).join(" ");
+                const blocked = blocks.find((b) => b.start <= d && d <= b.end);
+                const cls = ["day", inMonth ? "" : "out", d === today ? "today" : "", dayActs.length || dayPlan.length ? "" : "empty", blocked ? "in-block" : ""].filter(Boolean).join(" ");
                 return (
-                  <div className={cls} key={d}>
+                  <div className={cls} key={d} data-date={d >= today ? d : undefined} title={blocked ? `${blocked.kind === "illness" ? "Ill" : blocked.kind === "work" ? "Heavy work" : "Travel"}` : undefined}>
                     <Link href={`/metrics/${d}`} className="day-date" aria-label={`Metrics for ${d}`}>
                       <strong>{Number(d.slice(8))}</strong>
                       <span className="mobile-only">{WEEKDAYS[days.indexOf(d)]}</span>
@@ -117,7 +120,7 @@ export function CalendarView({ monthStart, today, activities, laps, health, load
                         <WorkoutCard key={a.id} a={a} split={splitOf.get(a.id)!} match={byAct.get(a.id)} />
                       ))}
                       {dayPlan.map((x) => (
-                        <PlannedCard key={x.id} s={x} c={byPlan.get(x.id)?.compliance ?? "planned"} />
+                        <PlannedCard key={x.id} s={x} c={byPlan.get(x.id)?.compliance ?? "planned"} movable={x.status === "planned" && x.date >= today && !byPlan.get(x.id)?.activityId} />
                       ))}
                     </div>
                   </div>
@@ -132,9 +135,9 @@ export function CalendarView({ monthStart, today, activities, laps, health, load
   );
 }
 
-function PlannedCard({ s, c }: { s: SessionRow; c: Compliance }) {
+function PlannedCard({ s, c, movable }: { s: SessionRow; c: Compliance; movable?: boolean }) {
   return (
-    <Link href={`/plan/session/${s.id}`} className={`wk planned c-${c}`} title={COMPLIANCE_LABEL[c]}>
+    <Link href={`/plan/session/${s.id}`} className={`wk planned c-${c}`} title={movable ? `${COMPLIANCE_LABEL[c]}. Drag to another day to move it.` : COMPLIANCE_LABEL[c]} draggable={movable ? true : undefined} data-session-id={movable ? s.id : undefined}>
       <div className="t">{s.slot !== "single" ? `${s.slot.toUpperCase()} · ` : ""}{s.title ?? s.session_type}</div>
       <div className="m">
         {[s.planned_duration_s ? fmtDuration(s.planned_duration_s) : "", s.planned_tss ? `${Math.round(s.planned_tss)} TSS` : "", c === "missed" ? "missed" : c === "skipped" ? "skipped" : s.rule && s.rule !== "kept" ? "adjusted" : ""]
