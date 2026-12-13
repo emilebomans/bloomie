@@ -73,6 +73,10 @@ export const dayLabel = (iso: string) => {
 
 // ---------- rules ----------
 
+/** Quality that loads the legs: run and bike quality (swims don't count against the run and bike rules). */
+export const legsQuality = (s: Pick<CSession, "type" | "workout">) => QUALITY.includes(s.type) && s.workout.sport !== "swimming";
+export const isHeavyLegs = (s: Pick<CSession, "workout">) => s.workout.key === "strength_heavy" || s.workout.key === "strength_gym";
+
 export type Problem = { key: string; ids: number[]; text: string };
 
 /** Every schedule rule broken by a set of live sessions. */
@@ -84,10 +88,15 @@ export function scheduleProblems(all: CSession[], z: PlanZones, weekCaps: Record
   const dates = [...byDate.keys()].sort();
   for (const d of dates) {
     const day = byDate.get(d)!;
-    const q = day.filter((s) => QUALITY.includes(s.type));
+    const q = day.filter((s) => legsQuality(s));
     if (q.length >= 2 && !(q.length === 2 && q.some((s) => s.slot === "am") && q.some((s) => s.slot === "pm"))) out.push({ key: `double:${d}`, ids: q.map((s) => s.id), text: `Two quality sessions on ${dayLabel(d)} outside a planned double.` });
     const next = byDate.get(addDays(d, 1)) ?? [];
-    const qn = next.filter((s) => QUALITY.includes(s.type));
+    const qn = next.filter((s) => legsQuality(s));
+    // Heavy leg strength never the day before a run or bike quality session, nor in the 2 days before a race.
+    const heavy = day.filter(isHeavyLegs);
+    if (heavy.length && qn.length) out.push({ key: `heavylegs:${d}`, ids: [...heavy, ...qn].map((s) => s.id), text: `Heavy leg strength on ${dayLabel(d)}, the day before ${qn[0].workout.name}.` });
+    const raceSoon = [1, 2].some((k) => (byDate.get(addDays(d, k)) ?? []).some((s) => s.type === "race"));
+    if (heavy.length && raceSoon) out.push({ key: `heavyrace:${d}`, ids: heavy.map((s) => s.id), text: `Heavy leg strength on ${dayLabel(d)}, within 2 days of the race.` });
     if (q.length && qn.length) out.push({ key: `b2b:${d}`, ids: [...q, ...qn].map((s) => s.id), text: `Quality on back-to-back days (${dayLabel(d)} and ${dayLabel(addDays(d, 1))}).` });
     const longToday = day.filter((s) => s.type === "long");
     const hardNext = next.filter((s) => s.type === "hard");
@@ -96,13 +105,13 @@ export function scheduleProblems(all: CSession[], z: PlanZones, weekCaps: Record
     const longNext = next.filter((s) => s.type === "long");
     if (hardToday.length && longNext.length) out.push({ key: `longaftervo2:${d}`, ids: [...hardToday, ...longNext].map((s) => s.id), text: `Long run on ${dayLabel(addDays(d, 1))}, the day after VO2max work.` });
   }
-  const hardDays = new Set(dates.filter((d) => byDate.get(d)!.some((s) => HARD_DAY.includes(s.type))));
+  const hardDays = new Set(dates.filter((d) => byDate.get(d)!.some((s) => HARD_DAY.includes(s.type) && s.workout.sport !== "swimming")));
   for (const d of [...hardDays].sort()) {
     if (hardDays.has(addDays(d, -1))) continue;
     let n = 1;
     while (hardDays.has(addDays(d, n))) n++;
     if (n > 2) {
-      const ids = live.filter((s) => HARD_DAY.includes(s.type) && s.date >= d && s.date <= addDays(d, n - 1)).map((s) => s.id);
+      const ids = live.filter((s) => HARD_DAY.includes(s.type) && s.workout.sport !== "swimming" && s.date >= d && s.date <= addDays(d, n - 1)).map((s) => s.id);
       out.push({ key: `hardrun:${d}`, ids, text: `${n} hard days in a row from ${dayLabel(d)}.` });
     }
   }
@@ -147,7 +156,10 @@ export function compile(input: CompileInput): CompileResult {
       }
       if (b.kind === "travel") {
         const noRun = b.missing.includes("run");
-        if (s.workout.key === "strength_gym" && b.missing.includes("gym")) set(s.id, { workout: workoutByKey("strength_home") as Workout }, "block", `Travel${label}, no gym: strength at home instead.`);
+        if (s.workout.sport === "swimming" && b.missing.includes("pool")) {
+          if (!noRun) set(s.id, { workout: easyRun(r5(min * 0.7)) }, "block", `Travel${label}, no pool: an easy run instead.`);
+          else set(s.id, { status: "skipped" }, "block", `Travel${label}: no pool.`);
+        } else if ((s.workout.key === "strength_gym" || s.workout.key === "strength_heavy") && b.missing.includes("gym")) set(s.id, { workout: workoutByKey("strength_home") as Workout }, "block", `Travel${label}, no gym: strength at home instead.`);
         else if (s.workout.sport === "cycling" && b.missing.includes("bike")) {
           if (!noRun) set(s.id, { workout: easyRun(r5(min * 0.7)) }, "block", `Travel${label}, no bike: an easy run instead.`);
           else set(s.id, { status: "skipped" }, "block", `Travel${label}: no bike.`);
@@ -238,6 +250,15 @@ export function compile(input: CompileInput): CompileResult {
           break;
         }
         continue;
+      }
+      // Heavy legs too close to quality or a race: strength at home instead.
+      if (p.key.startsWith("heavy")) {
+        const h = p.ids.map((id) => cur.get(id)!).find((s) => editable(s) && isHeavyLegs(s));
+        if (h) {
+          set(h.id, { workout: workoutByKey("strength_home") as Workout }, "repair", `Lighter strength: ${p.text}`);
+          fixed = true;
+          break;
+        }
       }
       // A clash already in the plan: make the later editable hard session easy.
       const later = p.ids.map((id) => cur.get(id)!).filter((s) => editable(s) && HARD_DAY.includes(s.type)).sort((a, c) => c.date.localeCompare(a.date))[0];

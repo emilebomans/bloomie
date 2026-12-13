@@ -61,6 +61,8 @@ export function toGuard(s: SessionRow, z: ReturnType<typeof planZones>): GuardSe
     tss: s.planned_tss ?? t.tss,
     running: (w?.sport ?? "running") === "running" && !["strength", "core", "cross", "rest"].includes(s.session_type),
     status: s.status,
+    sport: w?.sport ?? "running",
+    key: w?.key ?? s.workout_key ?? undefined,
   };
 }
 

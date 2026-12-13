@@ -10,6 +10,9 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { addDays } from "../../engine/metrics/dates.ts";
 import { loadForecast, trend } from "../../engine/predict/forecast.ts";
 import { hitRate, outcomeLabel, score, type Scored } from "../../engine/coach/record.ts";
+import { loadEfforts } from "./peaks.ts";
+import { triPredictionFor } from "./tri.ts";
+import { RACE_EST } from "../../engine/plan/triathlon.ts";
 
 const own = (userId?: string) => (userId ? { user_id: userId } : {});
 const AHEAD = 14;
@@ -35,6 +38,19 @@ export async function saveForecasts(db: SupabaseClient, today: string, userId?: 
       rows.push({ ...own(userId), kind: "ctl", made_on: today, target_date: target, predicted: round1(f.ctl), low: round1(f.ctl - band), high: round1(f.ctl + band), unit: "CTL" });
     }
   }
+  // The next triathlon A race: the finish time, leg by leg, saved once a week (Mondays) so the record shows how it moved.
+  const isMon = new Date(`${today}T00:00:00Z`).getUTCDay() === 1;
+  if (isMon) {
+    const { data: ev } = await db.from("events").select("id, date, kind").eq("priority", "A").neq("kind", "run").gt("date", today).order("date").limit(1);
+    const e = ev?.[0] as { id: number; date: string; kind: keyof typeof RACE_EST } | undefined;
+    if (e && e.kind in RACE_EST) {
+      const [est, efforts] = await Promise.all([db.from("threshold_estimates").select("date, cs_mps, d_prime_m, cs_se_pct").eq("quality", "good").lte("date", today).order("date", { ascending: false }).limit(1), loadEfforts(db)]);
+      const x = est.data?.[0] as { date: string; cs_mps: number; d_prime_m: number | null; cs_se_pct: number | null } | undefined;
+      const cs = x ? { date: x.date, csMps: Number(x.cs_mps), dPrimeM: Number(x.d_prime_m ?? 150), seCsPct: x.cs_se_pct === null ? null : Number(x.cs_se_pct) } : null;
+      const p = await triPredictionFor(db, e.kind, today, cs, efforts).catch(() => null);
+      if (p) rows.push({ ...own(userId), kind: `tri:${e.id}`, made_on: today, target_date: e.date, predicted: Math.round(p.seconds), low: Math.round(p.low), high: Math.round(p.high), unit: "s" });
+    }
+  }
   if (!rows.length) return 0;
   const { error } = await db.from("forecasts").upsert(rows, { onConflict: "user_id,kind,made_on,target_date", ignoreDuplicates: true });
   if (error) throw new Error(`Forecasts: ${error.message}`);
@@ -54,6 +70,12 @@ export async function scoreForecasts(db: SupabaseClient, today: string): Promise
       const { data: d } = await db.from("daily_load").select("ctl").eq("date", f.target_date).maybeSingle();
       if (d) actual = Number((d as { ctl: number }).ctl);
     }
+    if (f.kind.startsWith("tri:")) {
+      // The race: everything swum, ridden and run that day.
+      const { data: a } = await db.from("activities").select("sport, duration_s").eq("local_date", f.target_date);
+      const t = ((a ?? []) as { sport: string; duration_s: number | null }[]).filter((x) => /swim|bik|cycl|run|multi|triath/i.test(x.sport)).reduce((s, x) => s + Number(x.duration_s ?? 0), 0);
+      if (t > 1800) actual = t;
+    }
     if (actual === null) continue;
     const s = score({ kind: f.kind, madeOn: f.made_on, targetDate: f.target_date, predicted: Number(f.predicted), low: Number(f.low), high: Number(f.high), actual: null }, actual);
     await db.from("forecasts").update({ actual: round1(actual), hit: s.hit, scored_on: today }).eq("id", f.id);
@@ -69,7 +91,8 @@ export async function trackRecord(db: SupabaseClient, today: string) {
   ]);
   const all = (fc.data ?? []) as { kind: string; made_on: string; target_date: string; predicted: number; low: number; high: number; actual: number | null; hit: boolean | null; unit: string | null }[];
   const scored: (Scored & { unit: string | null })[] = all.filter((f) => f.actual !== null).map((f) => ({ ...score({ kind: f.kind, madeOn: f.made_on, targetDate: f.target_date, predicted: Number(f.predicted), low: Number(f.low), high: Number(f.high), actual: null }, Number(f.actual)), unit: f.unit }));
-  const byKind = ["hrv_7d", "ctl"].map((k) => ({ kind: k, ...hitRate(scored.filter((s) => s.kind === k)), recent: scored.filter((s) => s.kind === k).slice(0, 10) }));
+  const kinds = ["hrv_7d", "ctl", ...new Set(all.map((f) => f.kind).filter((k) => k.startsWith("tri:")))];
+  const byKind = kinds.map((k) => ({ kind: k, ...hitRate(scored.filter((s) => s.kind === k)), recent: scored.filter((s) => s.kind === k).slice(0, 10) }));
   const pending = all.filter((f) => f.actual === null).length;
 
   // Accepted coach proposals: were the sessions they touched done?

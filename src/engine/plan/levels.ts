@@ -111,3 +111,27 @@ export function achievedLevel(reps: { seconds: number; speedMps: number | null }
   const zone: ProgZone = pace !== null && repMin <= 5 && pace < paceFor("threshold", z) * 0.96 ? "vo2" : "threshold";
   return { zone, level: sessionLevel(zone, work / 60, repMin, reps.length > 1 ? restSec / work : 0), workMin: work / 60 };
 }
+
+/**
+ * A level for any workout, for the library (Sprint 14). Runs use the run
+ * scales above. Bike and swim use the same scales with their work minutes
+ * weighted for how much less they load you per minute than running: bike work
+ * × 0.75 and endurance rides × 0.6; swim work × 0.6. These levels compare
+ * workouts within a sport; only run levels move with your sessions.
+ */
+export function anyLevel(w: Workout, z: PlanZones): number | null {
+  if (w.sport === "running") return workoutLevel(w, z)?.level ?? null;
+  if (w.sport !== "cycling" && w.sport !== "swimming") return null;
+  const steps = flatten(w.blocks);
+  const sec = (s: (typeof steps)[number]) => stepSeconds(s, z, w.sport);
+  const work = steps.filter((s) => s.kind === "active" && ["subthreshold", "threshold", "hard", "race"].includes(s.zone));
+  const f = w.sport === "cycling" ? 0.75 : 0.6;
+  if (!work.length) {
+    const min = steps.reduce((a, s) => a + sec(s), 0) / 60;
+    return sessionLevel("long", min * (w.sport === "cycling" ? 0.6 : 0.5) + 30, 0, 0);
+  }
+  const workSec = work.reduce((a, s) => a + sec(s), 0);
+  const restSec = steps.filter((s) => s.kind === "recovery" || s.kind === "rest").reduce((a, s) => a + sec(s), 0);
+  const zone: ProgZone = work.some((s) => s.zone === "hard") ? "vo2" : "threshold";
+  return sessionLevel(zone, (workSec / 60) * f, workSec / 60 / work.length, restSec / workSec);
+}

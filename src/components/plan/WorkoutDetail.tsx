@@ -11,7 +11,7 @@ export function WorkoutSteps({ w, z, compact }: { w: Workout; z: PlanZones; comp
       {!compact ? <p className="small">{w.summary}</p> : null}
       {w.blocks.length && !w.exercises ? (
         <ol className="steps">
-          {blockLines(w.blocks, z).map((l, i) => <li key={i}>{l}</li>)}
+          {blockLines(w.blocks, z, w.sport).map((l, i) => <li key={i}>{l}</li>)}
         </ol>
       ) : null}
       {w.exercises ? (
@@ -19,7 +19,7 @@ export function WorkoutSteps({ w, z, compact }: { w: Workout; z: PlanZones; comp
       ) : null}
       {w.blocks.length ? (
         <p className="small muted" style={{ margin: 0 }}>
-          About {fmtDuration(t.seconds)}{w.sport === "running" && t.metres ? `, ${fmtKm(t.metres)}` : ""}, {t.tss} TSS
+          About {fmtDuration(t.seconds)}{w.sport === "running" && t.metres ? `, ${fmtKm(t.metres)}` : w.sport === "swimming" && t.metres ? `, ${t.metres} m` : ""}, {t.tss} TSS{w.brick ? " · run straight off the bike" : ""}
         </p>
       ) : null}
     </div>

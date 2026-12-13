@@ -2,8 +2,8 @@
 // GET /api/workout?session=123  or  /api/workout?key=thr_5x6
 import { NextResponse, type NextRequest } from "next/server";
 import { createClient } from "@/lib/supabase/server.ts";
-import { latestZones } from "@/lib/data/zones.ts";
-import { planZones, sessionWorkout, SESSION_COLS, type SessionRow } from "@/lib/data/plan.ts";
+import { planZonesFull } from "@/lib/data/tri.ts";
+import { sessionWorkout, SESSION_COLS, type SessionRow } from "@/lib/data/plan.ts";
 import { workoutByKey } from "@/engine/plan/library.ts";
 import { fitFileName, workoutFit } from "@/engine/plan/fit.ts";
 import { heatZones } from "@/engine/plan/heat.ts";
@@ -35,7 +35,7 @@ export async function GET(request: NextRequest) {
 
   // On a hot day, pace targets in the file slow down; heart-rate targets don't change.
   const heat = date ? await heatFor(db, date, todayIso(TIME_ZONE), TIME_ZONE) : null;
-  const bytes = workoutFit(workout, heatZones(planZones(await latestZones(db)), heat?.slowdownPct ?? 0));
+  const bytes = workoutFit(workout, heatZones(await planZonesFull(db), heat?.slowdownPct ?? 0));
   return new NextResponse(Buffer.from(bytes), {
     headers: {
       "content-type": "application/vnd.ant.fit",

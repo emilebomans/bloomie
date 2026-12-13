@@ -17,12 +17,17 @@ export const PHASES: { key: Phase; label: string; color: string }[] = [
 ];
 export const phaseLabel = (p: string) => PHASES.find((x) => x.key === p)?.label ?? p;
 
-export type TemplateKey = "norwegian_base" | "10k" | "half" | "marathon";
+export type TemplateKey = "norwegian_base" | "10k" | "half" | "marathon" | "tri_sprint" | "tri_olympic" | "tri_70_3" | "tri_ironman";
+export const isTri = (t: string): t is "tri_sprint" | "tri_olympic" | "tri_70_3" | "tri_ironman" => t.startsWith("tri_");
 export const TEMPLATES: { key: TemplateKey; label: string; needsEvent: boolean; defaultWeeks: number; distanceM?: number; summary: string }[] = [
   { key: "norwegian_base", label: "Norwegian base", needsEvent: false, defaultWeeks: 12, summary: "Easy volume plus one or two controlled threshold sessions a week. No race needed." },
   { key: "10k", label: "10K", needsEvent: true, defaultWeeks: 12, distanceM: 10000, summary: "Base, then threshold volume with hills and short hard reps, a 2-week sharpen and race week." },
   { key: "half", label: "Half marathon", needsEvent: true, defaultWeeks: 14, distanceM: 21097.5, summary: "Base, then longer threshold reps and a longer long run, 2-week taper." },
   { key: "marathon", label: "Marathon", needsEvent: true, defaultWeeks: 18, distanceM: 42195, summary: "Base, long threshold reps and marathon-pace long runs, 3-week taper." },
+  { key: "tri_sprint", label: "Triathlon: sprint", needsEvent: true, defaultWeeks: 12, distanceM: 25750, summary: "750 m, 20 km, 5 km. Swim, bike and run quality each week, bricks from the build, 1-week taper." },
+  { key: "tri_olympic", label: "Triathlon: Olympic", needsEvent: true, defaultWeeks: 16, distanceM: 51500, summary: "1.5 km, 40 km, 10 km. Threshold work in all three sports, weekly bricks from the build, 2-week taper." },
+  { key: "tri_70_3", label: "Triathlon: 70.3", needsEvent: true, defaultWeeks: 20, distanceM: 113000, summary: "1.9 km, 90 km, 21.1 km. Half the time on the bike, long rides with brick runs, 2-week taper." },
+  { key: "tri_ironman", label: "Triathlon: Ironman", needsEvent: true, defaultWeeks: 24, distanceM: 226000, summary: "3.8 km, 180 km, 42.2 km. Long aerobic volume, rides to 5 h 30, a 3-week taper." },
 ];
 
 export type PlanSettings = {
@@ -39,9 +44,12 @@ export type PlanSettings = {
   startHours: number; // weekly running hours in week 1
   maxHours: number;
   doubleThreshold: boolean;
+  /** Triathlon: pool days a week (0 to 3) and whether long rides can be outdoors. */
+  poolDays?: number;
+  bikeOutdoor?: boolean;
 };
 
-export type PlanWeek = { week_start: string; phase: Phase; hours: number; tss: number; focus: string };
+export type PlanWeek = { week_start: string; phase: Phase; hours: number; tss: number; focus: string; bySport?: { swim: number; bike: number; run: number; strength: number } };
 export type PlannedSession = {
   date: string;
   slot: "am" | "pm" | "single";
@@ -83,7 +91,7 @@ export function phasesFor(s: PlanSettings): Phase[] {
   if (s.eventDate) {
     out[n - 1] = "race";
     end = n - 1;
-    const spec = { "10k": [2, 4], half: [2, 5], marathon: [3, 6], norwegian_base: [0, 0] }[s.template];
+    const spec = { "10k": [2, 4], half: [2, 5], marathon: [3, 6], norwegian_base: [0, 0], tri_sprint: [1, 4], tri_olympic: [2, 5], tri_70_3: [2, 6], tri_ironman: [3, 7] }[s.template];
     take("peak", spec[0]);
     take("build", spec[1]);
   }
@@ -144,8 +152,8 @@ function qualityFor(phase: Phase, hours: number, s: PlanSettings, weekIndex: num
   return q;
 }
 
-const LONG_CAP: Record<TemplateKey, number> = { norwegian_base: 90, "10k": 95, half: 110, marathon: 150 };
-const RACE_SPEED: Record<TemplateKey, number> = { norwegian_base: 1, "10k": 1.0, half: 1.04, marathon: 1.1 };
+const LONG_CAP: Record<TemplateKey, number> = { norwegian_base: 90, "10k": 95, half: 110, marathon: 150, tri_sprint: 70, tri_olympic: 90, tri_70_3: 110, tri_ironman: 150 };
+const RACE_SPEED: Record<TemplateKey, number> = { norwegian_base: 1, "10k": 1.0, half: 1.04, marathon: 1.1, tri_sprint: 1, tri_olympic: 1, tri_70_3: 1, tri_ironman: 1 };
 
 type Item = { date: string; w: Workout; slot: PlannedSession["slot"] };
 
@@ -233,7 +241,11 @@ export function generatePlan(s: PlanSettings, z: PlanZones): GeneratedPlan {
 
     // Strength: fewer near the race.
     const nStrength = phase === "race" ? 0 : phase === "peak" ? Math.min(1, s.strengthPerWeek) : s.strengthPerWeek;
-    const sDays = [0, 3, 5, 2, 4, 1, 6].filter((d) => d !== s.longDay).slice(0, nStrength);
+    // Never the day before a quality session (heavy legs), nor in the 2 days before a race.
+    const qDays = new Set(sessions.slice(before).filter((x) => ["threshold", "hard", "race"].includes(x.type)).map((x) => x.date));
+    const sDays = [0, 3, 5, 2, 4, 1, 6]
+      .filter((d) => d !== s.longDay && !qDays.has(addDays(monday, d + 1)) && !(s.eventDate && [1, 2].includes(daysBetween(addDays(monday, d), s.eventDate))))
+      .slice(0, nStrength);
     for (const d of sDays) {
       const date = addDays(monday, d);
       const hasRun = sessions.some((x) => x.date === date);
