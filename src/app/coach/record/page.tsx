@@ -25,7 +25,7 @@ export default async function RecordPage() {
       </div>
 
       {r.byKind.map((k) => {
-        const meta = KIND[k.kind as keyof typeof KIND];
+        const meta = KIND[k.kind as keyof typeof KIND] ?? { label: "Triathlon finish time (s), made each Monday", unit: "s" };
         return (
           <section className="panel" key={k.kind} aria-label={meta.label}>
             <div className="chart-head">

@@ -48,6 +48,8 @@ export default async function CalendarPage({ searchParams }: { searchParams: Pro
     activities.map((a) => ({ id: a.id, date: a.local_date, sport: a.sport, seconds: a.duration_s === null ? null : Number(a.duration_s), tss: a.tss === null ? null : Number(a.tss) })),
     today,
   );
+  const brickRows = activities.length ? ((await db.from("brick_groups").select("run_activity_id, bike_activity_id").gte("date", gridStart).lte("date", gridEnd)).data ?? []) : [];
+  const bricks = new Map((brickRows as { run_activity_id: number; bike_activity_id: number }[]).map((b) => [Number(b.run_activity_id), Number(b.bike_activity_id)]));
   const lapsRes = activities.length
     ? await db.from("laps").select("activity_id, duration_s, avg_hr").in("activity_id", activities.map((a) => a.id))
     : { data: [] };
@@ -65,6 +67,7 @@ export default async function CalendarPage({ searchParams }: { searchParams: Pro
       byPlan={match.byPlan}
       byAct={match.byAct}
       blocks={blocks}
+      bricks={bricks}
       top={
         <>
           {blocked ? <p className="notice warn" role="alert">Not added: {blocked}</p> : null}

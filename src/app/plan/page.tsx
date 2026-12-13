@@ -16,17 +16,22 @@ import { AtpChart, type AtpWeek } from "@/components/plan/AtpChart.tsx";
 import { FitLink } from "@/components/plan/WorkoutDetail.tsx";
 import { loadEfforts } from "@/lib/data/peaks.ts";
 import { fmtRaceTime, predictRace } from "@/engine/predict/race.ts";
-import { archivePlan, createEvent, createGoal, createPlan, deleteEvent, setGoalStatus } from "./actions.ts";
+import { archivePlan, createEvent, createGoal, createPlan, createSeason, deleteEvent, setGoalStatus } from "./actions.ts";
+import { triContext, triPredictionFor } from "@/lib/data/tri.ts";
+import { RACE_EST } from "@/engine/plan/triathlon.ts";
+import type { TriPrediction } from "@/engine/predict/tri.ts";
+import type { SeasonBlock } from "@/engine/plan/season.ts";
 
 export const dynamic = "force-dynamic";
 
-type EventRow = { id: number; name: string; date: string; priority: "A" | "B" | "C"; distance_m: number | null; goal_time_s: number | null; notes: string | null };
+type EventRow = { id: number; name: string; date: string; priority: "A" | "B" | "C"; distance_m: number | null; goal_time_s: number | null; notes: string | null; kind: string };
 const DAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
 const ERRORS: Record<string, string> = {
   event: "An event needs a name and a date.",
   goal: "A goal needs a title.",
   plan_event: "Race templates need an event more than 3 weeks after the start date. Add the race under Events first.",
   plan: "That plan came out empty. Check the dates.",
+  season: "Tick at least one future A race for the season.",
 };
 
 export default async function PlanPage({ searchParams }: { searchParams: Promise<{ metric?: string; error?: string }> }) {
@@ -35,7 +40,7 @@ export default async function PlanPage({ searchParams }: { searchParams: Promise
   const today = todayIso(TIME_ZONE);
   const db = await createClient();
   const [eventsRes, goalsRes, plan, zones, recent, ictx] = await Promise.all([
-    db.from("events").select("id, name, date, priority, distance_m, goal_time_s, notes").gte("date", addDays(today, -60)).order("date"),
+    db.from("events").select("id, name, date, priority, distance_m, goal_time_s, notes, kind").gte("date", addDays(today, -60)).order("date"),
     db.from("goals").select("id, title, measure_key, target, direction, due_date, status, notes, created_at").neq("status", "dropped").order("created_at"),
     activePlan(db),
     latestZones(db),
@@ -50,6 +55,11 @@ export default async function PlanPage({ searchParams }: { searchParams: Promise
   const est = estRes.data?.[0] as { date: string; cs_mps: number; d_prime_m: number; cs_se_pct: number | null } | undefined;
   const cs = est && num(est.cs_mps) ? { date: est.date, csMps: num(est.cs_mps) as number, dPrimeM: num(est.d_prime_m) ?? 150, seCsPct: num(est.cs_se_pct) } : null;
   const upcoming = events.filter((e) => e.date >= today);
+  // Triathlon predictions, leg by leg.
+  const triEvents = upcoming.filter((e) => e.kind in RACE_EST);
+  const tctx = triEvents.length ? await triContext(db, today) : null;
+  const triPred = new Map<number, TriPrediction | null>();
+  for (const e of triEvents) triPred.set(e.id, await triPredictionFor(db, e.kind as keyof typeof RACE_EST, today, cs, efforts, tctx!));
   const goals = ((goalsRes.data ?? []) as GoalRow[]).map((g) => ({ ...g, target: num(g.target) }));
   const z = planZones(zones);
 
@@ -70,6 +80,7 @@ export default async function PlanPage({ searchParams }: { searchParams: Promise
 
   // Plan: completed per week.
   let atp: AtpWeek[] = [];
+  let bySport: { week: string; phase: string; planned: NonNullable<PlanWeek["bySport"]>; done: NonNullable<PlanWeek["bySport"]> }[] = [];
   let thisWeek: Awaited<ReturnType<typeof loadSessions>> = [];
   let event: EventRow | null = null;
   if (plan) {
@@ -86,6 +97,14 @@ export default async function PlanPage({ searchParams }: { searchParams: Promise
         doneTss: Math.round(inWeek.reduce((s, a) => s + Number(a.tss ?? 0), 0)),
       };
     });
+    if (weeks.some((w) => w.bySport)) {
+      const fam = (a: { sport: string }) => sportFamily(a.sport);
+      const h = (xs: typeof rows, f: string[]) => Math.round((xs.filter((a) => f.includes(fam(a))).reduce((t, a) => t + Number(a.duration_s ?? 0), 0) / 3600) * 10) / 10;
+      bySport = weeks.filter((w) => w.bySport).map((w) => {
+        const inWeek = rows.filter((a) => a.local_date >= w.week_start && a.local_date <= addDays(w.week_start, 6));
+        return { week: w.week_start, phase: w.phase, planned: w.bySport!, done: { swim: h(inWeek, ["swim"]), bike: h(inWeek, ["bike"]), run: h(inWeek, ["run"]), strength: h(inWeek, ["strength"]) } };
+      });
+    }
     const mon = weeks.find((w) => today >= w.week_start && today <= addDays(w.week_start, 6))?.week_start ?? null;
     if (mon) thisWeek = (await loadSessions(db, mon, addDays(mon, 6))).filter((s) => s.plan_id === plan.id || s.created_by === "user");
     event = events.find((e) => e.id === plan.event_id) ?? null;
@@ -119,7 +138,17 @@ export default async function PlanPage({ searchParams }: { searchParams: Promise
                   {e.distance_m ? `, ${fmtKm(Number(e.distance_m))}` : ""}
                   {e.goal_time_s ? `, goal ${fmtDuration(e.goal_time_s)}` : ""}
                 </p>
-                {(() => {
+                {e.kind in RACE_EST ? (() => {
+                  const p = triPred.get(e.id);
+                  return p ? (
+                    <div className="small" style={{ margin: "4px 0 0" }}>
+                      Predicted today: <strong>{fmtRaceTime(p.seconds)}</strong> <span className="muted">({fmtRaceTime(p.low)} to {fmtRaceTime(p.high)})</span>
+                      <ul className="plain small muted" style={{ margin: "4px 0 0" }}>
+                        {p.legs.map((l) => <li key={l.leg}>{l.leg === "t1t2" ? "Transitions" : l.leg[0].toUpperCase() + l.leg.slice(1)}: {fmtRaceTime(l.seconds)} · {l.detail}</li>)}
+                      </ul>
+                    </div>
+                  ) : <p className="small muted" style={{ margin: "4px 0 0" }}>No prediction yet: it needs a run threshold estimate.</p>;
+                })() : (() => {
                   const p = e.distance_m ? predictRace(Number(e.distance_m), cs, efforts, today) : null;
                   return p ? (
                     <p className="small" style={{ margin: "4px 0 0" }}>
@@ -152,6 +181,10 @@ export default async function PlanPage({ searchParams }: { searchParams: Promise
               <option value="21.0975">Half marathon</option>
               <option value="42.195">Marathon</option>
               <option value="custom">Other (km below)</option>
+              <option value="tri_sprint">Triathlon: sprint</option>
+              <option value="tri_olympic">Triathlon: Olympic</option>
+              <option value="tri_70_3">Triathlon: 70.3</option>
+              <option value="tri_ironman">Triathlon: Ironman</option>
             </select>
           </div>
           <div className="field"><label htmlFor="e-km">Other distance, km</label><input id="e-km" name="km" inputMode="decimal" /></div>
@@ -202,6 +235,33 @@ export default async function PlanPage({ searchParams }: { searchParams: Promise
               </table>
             </div>
           </details>
+
+          {bySport.length ? (
+            <details style={{ marginTop: 12 }} open>
+              <summary>By sport, planned against done (hours)</summary>
+              <div className="table-wrap" style={{ marginTop: 8 }}>
+                <table>
+                  <thead><tr><th>Week of</th><th>Phase</th><th>Swim</th><th>Bike</th><th>Run</th><th>Strength</th></tr></thead>
+                  <tbody>
+                    {bySport.map((w) => {
+                      const past = w.week <= today;
+                      const cell = (k: "swim" | "bike" | "run" | "strength") => (past ? `${w.done[k].toFixed(1)} / ${w.planned[k].toFixed(1)}` : w.planned[k].toFixed(1));
+                      return (
+                        <tr key={w.week} className={today >= w.week && today <= addDays(w.week, 6) ? "current" : ""}>
+                          <td>{fmtDayShort(w.week)}</td><td>{phaseLabel(w.phase)}</td>
+                          <td><span className="legend"><span><i style={{ background: "var(--swim)" }} />{cell("swim")}</span></span></td>
+                          <td><span className="legend"><span><i style={{ background: "var(--bike)" }} />{cell("bike")}</span></span></td>
+                          <td><span className="legend"><span><i style={{ background: "var(--run)" }} />{cell("run")}</span></span></td>
+                          <td>{cell("strength")}</td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+              <p className="small muted">Done / planned for past weeks. The chart above shows running hours, which the weekly safety cap applies to.</p>
+            </details>
+          ) : null}
 
           {thisWeek.length ? (
             <>
@@ -268,13 +328,20 @@ export default async function PlanPage({ searchParams }: { searchParams: Promise
             </div>
             <div className="field"><label htmlFor="p-str">Strength a week</label><input id="p-str" type="number" name="strength" min={0} max={3} defaultValue={2} /></div>
             <div className="field">
-              <label htmlFor="p-sh">Running hours in week 1</label>
+              <label htmlFor="p-sh">Hours in week 1 (running; all sports for triathlon)</label>
               <input id="p-sh" name="start_hours" inputMode="decimal" defaultValue={suggested} />
               <p className="small muted" style={{ margin: "4px 0 0" }}>Last 4 weeks: {runH.toFixed(1)} h running, {endH.toFixed(1)} h of all endurance a week.</p>
             </div>
             <div className="field"><label htmlFor="p-mh">Most hours a week</label><input id="p-mh" name="max_hours" inputMode="decimal" defaultValue={Math.max(4, Math.ceil(suggested * 2.5))} /></div>
             <div className="field checkbox">
               <label><input type="checkbox" name="double" /> Double threshold days when volume allows (6 h a week or more)</label>
+            </div>
+            <div className="field">
+              <label htmlFor="p-pool">Triathlon: pool days a week</label>
+              <input id="p-pool" type="number" name="pool_days" min={0} max={3} defaultValue={3} />
+            </div>
+            <div className="field checkbox">
+              <label><input type="checkbox" name="bike_outdoor" defaultChecked /> Triathlon: long rides outdoors (otherwise capped at 2 h indoors)</label>
             </div>
             <div className="field"><label htmlFor="p-name">Name (optional)</label><input id="p-name" name="name" /></div>
           </div>
@@ -284,6 +351,50 @@ export default async function PlanPage({ searchParams }: { searchParams: Promise
           <button type="submit">Create the plan</button>
         </form>
       </details>
+
+      {/* ---------- Season ---------- */}
+      <h2 id="season">Season</h2>
+      {(() => {
+        const blocks = ((plan?.settings as { season?: { blocks: SeasonBlock[] } } | undefined)?.season?.blocks ?? []);
+        const aRaces = upcoming.filter((e) => e.priority === "A");
+        return (
+          <section className="panel">
+            {blocks.length ? (
+              <>
+                <p className="small" style={{ marginTop: 0 }}>Your season, in blocks. Each finished block gets a replay.</p>
+                <ul className="plain small">
+                  {blocks.map((b) => (
+                    <li key={b.start}>
+                      <strong>{b.kind === "build" ? `Build to ${b.race?.name}` : "Recovery"}</strong> · {fmtDayShort(b.start)} to {fmtDayShort(b.end)}{b.kind === "build" ? `, from ${b.startHours} h to a peak of ${b.peakHours} h a week` : `, about ${b.peakHours} h a week, easy only`}
+                    </li>
+                  ))}
+                </ul>
+                <p className="small"><Link href="/plan/season">Block replays</Link></p>
+              </>
+            ) : (
+              <p className="small muted" style={{ marginTop: 0 }}>Plan several A races at once: a build to each, a recovery block after it (1 week after a sprint, Olympic or 10K, 2 after a 70.3 or half, 3 after an Ironman or marathon), and the next build starting from the fitness you carried over.</p>
+            )}
+            {aRaces.length ? (
+              <details>
+                <summary className="small">{blocks.length ? "Rebuild the season" : "Build a season"}</summary>
+                <form action={createSeason} className="form-grid" style={{ marginTop: 8 }}>
+                  <fieldset className="field" style={{ border: 0, padding: 0 }}>
+                    <legend className="small muted">A races in the season</legend>
+                    {aRaces.map((e) => <label key={e.id} className="small" style={{ display: "block" }}><input type="checkbox" name="season_event" value={e.id} defaultChecked /> {e.name}, {fmtDayShort(e.date)}</label>)}
+                  </fieldset>
+                  <div className="field"><label htmlFor="s-start">Start</label><input id="s-start" type="date" name="start" defaultValue={today} /></div>
+                  <div className="field"><label htmlFor="s-sh">Hours a week to start</label><input id="s-sh" name="start_hours" inputMode="decimal" defaultValue={suggested} /></div>
+                  <div className="field"><label htmlFor="s-mh">Most hours a week</label><input id="s-mh" name="max_hours" inputMode="decimal" defaultValue={Math.max(6, Math.ceil(suggested * 2.5))} /></div>
+                  <div className="field"><label htmlFor="s-pool">Pool days a week</label><input id="s-pool" type="number" name="pool_days" min={0} max={3} defaultValue={3} /></div>
+                  <div className="field"><label htmlFor="s-str">Strength a week</label><input id="s-str" type="number" name="strength" min={0} max={3} defaultValue={2} /></div>
+                  <div className="field checkbox"><label><input type="checkbox" name="bike_outdoor" defaultChecked /> Long rides outdoors</label></div>
+                  <div><button type="submit">{blocks.length ? "Rebuild (replaces the current plan)" : "Build the season (replaces the current plan)"}</button></div>
+                </form>
+              </details>
+            ) : <p className="small muted">Add your A races under Events first.</p>}
+          </section>
+        );
+      })()}
 
       {/* ---------- Goals ---------- */}
       <h2 id="goals">Goals</h2>

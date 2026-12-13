@@ -6,7 +6,10 @@ import { addDays, todayIso } from "@/engine/metrics/dates.ts";
 import { TIME_ZONE } from "@/lib/env.ts";
 import { latestZones } from "@/lib/data/zones.ts";
 import { planZones, SESSION_COLS, type SessionRow } from "@/lib/data/plan.ts";
-import { generatePlan, TEMPLATES, type PlanSettings, type TemplateKey } from "@/engine/plan/generator.ts";
+import { TEMPLATES, type GeneratedPlan, type PlanSettings, type TemplateKey } from "@/engine/plan/generator.ts";
+import { buildSeason, generateAny, type SeasonRace } from "@/engine/plan/season.ts";
+import { RACE_EST } from "@/engine/plan/triathlon.ts";
+import { planZonesFull } from "@/lib/data/tri.ts";
 import { totals, workoutByKey } from "@/engine/plan/library.ts";
 import { GOAL_DEFAULTS } from "@/engine/plan/goals.ts";
 import { emitEvent } from "@/lib/data/events.ts";
@@ -46,13 +49,16 @@ export async function createEvent(f: FormData) {
   const date = str(f, "date", 10);
   if (!name || !ISO.test(date)) redirect("/plan?error=event#events");
   const preset = str(f, "distance", 20);
-  const km = preset === "custom" ? dec(f, "km", 0.1, 400, 0) : Number(preset);
+  const tri = preset in RACE_EST ? (preset as keyof typeof RACE_EST) : null;
+  const legs = tri ? RACE_EST[tri].legs : null;
+  const km = legs ? legs.swimM / 1000 + legs.bikeKm + legs.runKm : preset === "custom" ? dec(f, "km", 0.1, 400, 0) : Number(preset);
   const db = await createClient();
   const { error } = await db.from("events").insert({
     name,
     date,
     priority: ["A", "B", "C"].includes(str(f, "priority", 1)) ? str(f, "priority", 1) : "A",
     distance_m: km > 0 ? Math.round(km * 1000 * 10) / 10 : null,
+    kind: tri ?? "run",
     goal_time_s: hms(str(f, "goal", 10)),
     notes: str(f, "notes", 1000) || null,
   });
@@ -130,10 +136,12 @@ export async function createPlan(f: FormData) {
     startHours: dec(f, "start_hours", 0.5, 20, 2),
     maxHours: dec(f, "max_hours", 1, 25, 6),
     doubleThreshold: f.get("double") === "on",
+    poolDays: int(f, "pool_days", 0, 3, 3),
+    bikeOutdoor: f.get("bike_outdoor") === "on",
   };
   if (settings.maxHours < settings.startHours) settings.maxHours = settings.startHours;
-  const z = planZones(await latestZones(db));
-  const plan = generatePlan(settings, z);
+  const z = await planZonesFull(db);
+  const plan = generateAny(settings, z);
   if (!plan.weeks.length) redirect("/plan?error=plan#new-plan");
 
   const name = str(f, "name", 120) || (event ? `${t.label}: ${event.name}` : `${t.label}, ${plan.weeks.length} weeks`);
@@ -154,7 +162,7 @@ export async function createPlan(f: FormData) {
     phase: s.phase,
     structure: { workout: s.workout },
     planned_duration_s: s.seconds,
-    planned_distance_m: s.workout.sport === "running" ? s.metres : null,
+    planned_distance_m: s.workout.sport === "running" || s.workout.sport === "swimming" ? s.metres : null,
     planned_tss: s.tss,
     created_by: "rules",
   }));
@@ -177,6 +185,54 @@ export async function createPlan(f: FormData) {
   done("/plan", "#atp");
 }
 
+/** Builds a season from the A races you tick: a build to each, a recovery block after, fitness carried over. Saved as one plan. */
+export async function createSeason(f: FormData) {
+  const ids = f.getAll("season_event").map(Number).filter((x) => Number.isInteger(x) && x > 0);
+  if (!ids.length) redirect("/plan?error=season#season");
+  const db = await createClient();
+  const today = todayIso(TIME_ZONE);
+  const { data } = await db.from("events").select("id, name, date, distance_m, kind").in("id", ids).gt("date", today).order("date");
+  const evs = (data ?? []) as { id: number; name: string; date: string; distance_m: number | null; kind: string }[];
+  const runTemplate = (m: number | null): TemplateKey => (!m ? "10k" : m > 30000 ? "marathon" : m > 12000 ? "half" : "10k");
+  const races: SeasonRace[] = evs.map((e) => ({ eventId: e.id, name: e.name, date: e.date, template: (e.kind !== "run" ? e.kind : runTemplate(e.distance_m ? Number(e.distance_m) : null)) as TemplateKey, distanceM: e.distance_m ? Number(e.distance_m) : null }));
+  const startDate = ISO.test(str(f, "start", 10)) ? str(f, "start", 10) : today;
+  const s = buildSeason(
+    races,
+    { weeks: 12, runDays: int(f, "run_days", 3, 7, 4), longDay: 6, strengthPerWeek: int(f, "strength", 0, 3, 2), startHours: dec(f, "start_hours", 0.5, 30, 4), maxHours: dec(f, "max_hours", 1, 30, 10), doubleThreshold: false, poolDays: int(f, "pool_days", 0, 3, 3), bikeOutdoor: f.get("bike_outdoor") === "on" },
+    startDate,
+    await planZonesFull(db),
+  );
+  if (!s.sessions.length) redirect("/plan?error=season#season");
+  const first = s.blocks.find((b) => b.race)?.race;
+  const name = `Season: ${s.blocks.filter((b) => b.race).map((b) => b.race!.name).join(" → ")}`.slice(0, 120);
+  await savePlan(db, { name, template: first?.template ?? "norwegian_base", eventId: first?.eventId ?? null, startDate, settings: { season: { blocks: s.blocks, skipped: s.skipped } }, plan: s });
+  await db.from("season_queue").delete().gte("id", 0);
+  if (races.length) await db.from("season_queue").insert(races.map((r) => ({ event_id: r.eventId, template: r.template })));
+  done("/plan", "#season");
+}
+
+/** Saves a generated plan as the active plan, replacing the old one's planned sessions from the start date. */
+async function savePlan(db: Awaited<ReturnType<typeof createClient>>, x: { name: string; template: string; eventId: number | null; startDate: string; settings: Record<string, unknown>; plan: GeneratedPlan }) {
+  const { data: inserted, error } = await db
+    .from("plans")
+    .insert({ name: x.name, template: x.template, event_id: x.eventId, start_date: x.startDate, end_date: addDays(x.plan.weeks[x.plan.weeks.length - 1].week_start, 6), settings: x.settings, weeks: x.plan.weeks, status: "archived" })
+    .select("id")
+    .single();
+  if (error || !inserted) throw new Error(`Could not save the plan: ${error?.message}`);
+  const rows = x.plan.sessions.map((s) => ({ plan_id: inserted.id, date: s.date, slot: s.slot, session_type: s.type, title: s.workout.name, workout_key: s.workout.key, phase: s.phase, structure: { workout: s.workout }, planned_duration_s: s.seconds, planned_distance_m: s.workout.sport === "running" || s.workout.sport === "swimming" ? s.metres : null, planned_tss: s.tss, created_by: "rules" }));
+  const ops: PlanOp[] = [];
+  const { data: old } = await db.from("plans").select("id").eq("status", "active");
+  for (const p of (old ?? []) as { id: number }[]) {
+    ops.push({ op: "update", table: "plans", id: p.id, patch: { status: "archived" } });
+    const { data: gone } = await db.from("plan_sessions").select("id").eq("plan_id", p.id).gte("date", x.startDate).eq("status", "planned");
+    const ids = ((gone ?? []) as { id: number }[]).map((r) => r.id);
+    if (ids.length) ops.push({ op: "delete", table: "plan_sessions", ids });
+  }
+  ops.push({ op: "insert", table: "plan_sessions", rows });
+  ops.push({ op: "update", table: "plans", id: inserted.id, patch: { status: "active" } });
+  await applyPlanChange(db, ops, { source: "you", summary: `New plan: ${x.name} (${rows.length} sessions)`, planId: inserted.id });
+}
+
 export async function archivePlan(f: FormData) {
   const id = int(f, "id", 1, Number.MAX_SAFE_INTEGER, 0);
   const db = await createClient();
@@ -193,7 +249,7 @@ export async function addWorkout(f: FormData) {
   const date = str(f, "date", 10);
   if (!w || !ISO.test(date)) throw new Error("Pick a workout and a date");
   const db = await createClient();
-  const z = planZones(await latestZones(db));
+  const z = await planZonesFull(db);
   const t = totals(w, z);
   const slot = ["am", "pm", "single"].includes(str(f, "slot", 6)) ? str(f, "slot", 6) : "single";
   // The same safety checks as the coach's proposals, for anything from today on.

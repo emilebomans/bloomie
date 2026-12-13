@@ -8,6 +8,7 @@ import { storeWeather } from "./weather.ts";
 import { learnFacts } from "./data/memory.ts";
 import { saveForecasts, scoreForecasts } from "./data/record.ts";
 import { writeDailyNote, writeWeeklyNote } from "./data/notes.ts";
+import { syncBricks } from "./data/tri.ts";
 
 /** The daily job: re-pulls the last few days so late uploads and edits are caught, then runs the morning rules on today's plan. */
 export async function syncRecent(days = 3) {
@@ -36,6 +37,7 @@ export async function syncRecent(days = 3) {
   }
   // Sprint 13: what the coach learned, its forecasts and their scores, and the notes on Today.
   const steps: [string, () => Promise<unknown>][] = [
+    ["Bricks", () => syncBricks(db, addDays(to, -14), to, userId)],
     ["Memory", () => learnFacts(db, to, userId)],
     ["Forecasts", () => saveForecasts(db, to, userId)],
     ["Forecast scores", () => scoreForecasts(db, to)],

@@ -40,11 +40,13 @@ export type CalendarData = {
   top?: React.ReactNode;
   /** Availability blocks, shaded on their days (Sprint 12). */
   blocks?: { start: string; end: string; kind: string }[];
+  /** Completed bricks: run activity id → bike activity id (Sprint 14). */
+  bricks?: Map<number, number>;
 };
 
 const SHOWN: Compliance[] = ["done", "partial", "off", "missed"];
 
-export function CalendarView({ monthStart, today, activities, laps, health, load, bands, sessions = [], byPlan = new Map(), byAct = new Map(), top, blocks = [] }: CalendarData) {
+export function CalendarView({ monthStart, today, activities, laps, health, load, bands, sessions = [], byPlan = new Map(), byAct = new Map(), top, blocks = [], bricks = new Map() }: CalendarData) {
   const nextMonth = addDays(monthStart, 32).slice(0, 7);
   const prevMonth = addDays(monthStart, -1).slice(0, 7);
   const monthEnd = addDays(`${nextMonth}-01`, -1);
@@ -116,12 +118,21 @@ export function CalendarView({ monthStart, today, activities, laps, health, load
                             .join(", ")}
                         </Link>
                       ) : null}
-                      {dayActs.map((a) => (
-                        <WorkoutCard key={a.id} a={a} split={splitOf.get(a.id)!} match={byAct.get(a.id)} />
-                      ))}
-                      {dayPlan.map((x) => (
-                        <PlannedCard key={x.id} s={x} c={byPlan.get(x.id)?.compliance ?? "planned"} movable={x.status === "planned" && x.date >= today && !byPlan.get(x.id)?.activityId} />
-                      ))}
+                      {dayActs.filter((a) => !bricks.has(a.id)).map((a) => {
+                        const run = dayActs.find((r) => bricks.get(r.id) === a.id);
+                        return run ? <BrickCard key={a.id} bike={a} run={run} /> : <WorkoutCard key={a.id} a={a} split={splitOf.get(a.id)!} match={byAct.get(a.id)} />;
+                      })}
+                      {dayPlan.filter((x) => !(x.structure?.workout?.brick && dayPlan.some((y) => y.structure?.workout?.sport === "cycling"))).map((x) => {
+                        const brick = x.structure?.workout?.sport === "cycling" ? dayPlan.find((y) => y.structure?.workout?.brick) : undefined;
+                        return brick ? (
+                          <Link key={x.id} href={`/plan/session/${x.id}`} className={`wk planned brick c-${byPlan.get(x.id)?.compliance ?? "planned"}`} title="Brick: run straight off the bike">
+                            <div className="t">Brick · {x.title} + {brick.title}</div>
+                            <div className="m">{fmtDuration((x.planned_duration_s ?? 0) + (brick.planned_duration_s ?? 0))}{x.planned_tss || brick.planned_tss ? `, ${Math.round(Number(x.planned_tss ?? 0) + Number(brick.planned_tss ?? 0))} TSS` : ""}</div>
+                          </Link>
+                        ) : (
+                          <PlannedCard key={x.id} s={x} c={byPlan.get(x.id)?.compliance ?? "planned"} movable={x.status === "planned" && x.date >= today && !byPlan.get(x.id)?.activityId} />
+                        );
+                      })}
                     </div>
                   </div>
                 );
@@ -144,6 +155,15 @@ function PlannedCard({ s, c, movable }: { s: SessionRow; c: Compliance; movable?
           .filter(Boolean)
           .join(", ")}
       </div>
+    </Link>
+  );
+}
+
+function BrickCard({ bike, run }: { bike: Act; run: Act }) {
+  return (
+    <Link href={`/activity/${bike.id}`} className="wk bike brick" title="Brick: ride and run within 15 min">
+      <div className="t">Brick · ride + run</div>
+      <div className="m">{fmtDuration(num(bike.duration_s))} + {fmtDuration(num(run.duration_s))}{run.distance_m ? `, run ${fmtKm(num(run.distance_m))}` : ""}</div>
     </Link>
   );
 }

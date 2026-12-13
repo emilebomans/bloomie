@@ -202,7 +202,7 @@ export class CoachTools {
       runHoursCapWithoutPlan: plan ? undefined : r1(st.recentRunHours * 1.2 + 0.5),
       sessions: sessions.map((s) => {
         const w = sessionWorkout(s);
-        return { id: s.id, date: s.date, slot: s.slot, type: s.session_type, title: s.title, minutes: s.planned_duration_s ? Math.round(s.planned_duration_s / 60) : null, tss: s.planned_tss, status: s.status, createdBy: s.created_by, steps: w ? blockLines(w.blocks, z) : [], note: s.reason };
+        return { id: s.id, date: s.date, slot: s.slot, type: s.session_type, title: s.title, minutes: s.planned_duration_s ? Math.round(s.planned_duration_s / 60) : null, tss: s.planned_tss, status: s.status, createdBy: s.created_by, steps: w ? blockLines(w.blocks, z, w.sport) : [], note: s.reason };
       }),
     };
   }

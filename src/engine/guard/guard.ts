@@ -9,6 +9,9 @@
 //  - No quality sessions on back-to-back days (a planned am/pm double day is one day).
 //  - At most 2 runs and 3 sessions a day.
 //  - At most 2 hard days in a row (a day with quality or a long run is hard).
+//  - Swims don't count toward the quality and hard-day rules; heavy leg
+//    strength is never the day before a run or bike quality session, nor
+//    within 2 days of a race (Sprint 14).
 //  - No VO2max (hard) session the day after a long run, and no long run the
 //    day after a VO2max session: both lean on the same legs (Sprint 12).
 //  - No running while a sore spot on the legs or lower back is at 3/5 or worse.
@@ -26,7 +29,7 @@ export type Change =
   | { kind: "skip"; session_id: number; reason: string }
   | { kind: "add"; date: string; workout_key: string; slot?: "am" | "pm" | "single"; reason: string };
 
-export type GuardSession = { id: number; date: string; slot: "am" | "pm" | "single"; type: SessionType; title: string; seconds: number; tss: number; running: boolean; status: string };
+export type GuardSession = { id: number; date: string; slot: "am" | "pm" | "single"; type: SessionType; title: string; seconds: number; tss: number; running: boolean; status: string; sport?: string; key?: string };
 
 export type GuardState = {
   today: string;
@@ -83,12 +86,12 @@ export function applyToState(c: Change, st: GuardState): { after: GuardSession[]
       if (s) {
         harder = t.tss > s.tss + 2;
         summary = `${day(s.date)}: ${s.title} → ${w.name}`;
-        Object.assign(s, { type: w.type, title: w.name, seconds: t.seconds, tss: t.tss, running: w.sport === "running" });
+        Object.assign(s, { type: w.type, title: w.name, seconds: t.seconds, tss: t.tss, running: w.sport === "running", sport: w.sport, key: w.key });
         touched = [s];
       }
     } else {
       if (!ISO.test(c.date) || c.date < st.today || daysBetween(st.today, c.date) > 60) problems.push("New sessions must be between today and 60 days ahead.");
-      const s: GuardSession = { id: -1, date: c.date, slot: c.slot ?? "single", type: w.type, title: w.name, seconds: t.seconds, tss: t.tss, running: w.sport === "running", status: "planned" };
+      const s: GuardSession = { id: -1, date: c.date, slot: c.slot ?? "single", type: w.type, title: w.name, seconds: t.seconds, tss: t.tss, running: w.sport === "running", status: "planned", sport: w.sport, key: w.key };
       after = [...after, s];
       touched = [s];
       harder = w.type !== "rest";
@@ -127,11 +130,22 @@ export function checkChange(c: Change, st: GuardState): Check {
     else if (st.signals.flags.length === 1) problems.push(`Not harder today: ${st.signals.flags[0]}.`);
   }
 
-  // No quality on back-to-back days.
+  // No run or bike quality on back-to-back days (swims don't count).
+  const legsQ = (x: GuardSession) => QUALITY.includes(x.type) && x.sport !== "swimming";
+  const heavy = (x: GuardSession) => x.key === "strength_heavy" || x.key === "strength_gym";
   for (const s of touched) {
-    if (!QUALITY.includes(s.type)) continue;
     for (const o of live) {
-      if (o === s || !QUALITY.includes(o.type)) continue;
+      if (o === s) continue;
+      const gap = daysBetween(o.date, s.date);
+      if (heavy(s) && legsQ(o) && gap === -1) problems.push(`Heavy leg strength on ${day(s.date)} is the day before ${o.title}: keep heavy legs away from the day before a key session.`);
+      if (legsQ(s) && heavy(o) && gap === 1) problems.push(`${s.title} on ${day(s.date)} would come the day after heavy leg strength.`);
+      if (heavy(s) && o.type === "race" && (gap === -1 || gap === -2)) problems.push(`Heavy leg strength on ${day(s.date)} is within 2 days of the race.`);
+    }
+  }
+  for (const s of touched) {
+    if (!legsQ(s)) continue;
+    for (const o of live) {
+      if (o === s || !legsQ(o)) continue;
       if (Math.abs(daysBetween(s.date, o.date)) === 1) problems.push(`${s.title} on ${day(s.date)} would sit next to ${o.title} on ${day(o.date)}: keep an easy day between quality days.`);
       if (o.date === s.date && !(s.slot !== "single" && o.slot !== "single" && s.slot !== o.slot)) problems.push(`Two quality sessions on ${day(s.date)} only as a planned morning and afternoon double.`);
     }
@@ -139,9 +153,9 @@ export function checkChange(c: Change, st: GuardState): Check {
 
   // At most 2 hard days in a row.
   const HARD_DAY: SessionType[] = [...QUALITY, "long"];
-  const hardDays = new Set(live.filter((o) => HARD_DAY.includes(o.type)).map((o) => o.date));
+  const hardDays = new Set(live.filter((o) => HARD_DAY.includes(o.type) && o.sport !== "swimming").map((o) => o.date));
   for (const s of touched) {
-    if (!HARD_DAY.includes(s.type)) continue;
+    if (!HARD_DAY.includes(s.type) || s.sport === "swimming") continue;
     let run = 1;
     for (let d = addDays(s.date, -1); hardDays.has(d); d = addDays(d, -1)) run++;
     for (let d = addDays(s.date, 1); hardDays.has(d); d = addDays(d, 1)) run++;
