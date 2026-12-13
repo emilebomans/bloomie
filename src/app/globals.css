@@ -436,3 +436,14 @@ tr.current td { background: var(--sunk); font-weight: 600; }
 .chips input[type="radio"] { position: absolute; opacity: 0; width: 1px; height: 1px; }
 .chips input[type="radio"]:checked + span { background: var(--brand); color: var(--brand-ink); border-color: var(--brand); }
 .heat-note { border-left: 3px solid var(--threshold); padding-left: 8px; }
+
+/* Sprint 11: graded reps, summary card, set editor */
+.g-tag { font-size: 12px; padding: 1px 7px; border-radius: 999px; background: var(--sunk); white-space: nowrap; }
+.g-tag.g-hit { background: color-mix(in srgb, var(--easy) 28%, transparent); }
+.g-tag.g-close { background: color-mix(in srgb, var(--threshold) 28%, transparent); }
+.g-tag.g-missed { background: color-mix(in srgb, var(--hard) 28%, transparent); }
+.summary-card { margin-bottom: 14px; }
+.summary-card h3 { font-size: 17px; }
+table.sets input { padding: 6px 8px; }
+table.sets td { vertical-align: middle; }
+.grid-2 { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr)); gap: 14px; }

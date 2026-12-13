@@ -10,6 +10,7 @@ const LINKS = [
   { href: "/calendar", label: "Calendar" },
   { href: "/performance", label: "Performance" },
   { href: "/peaks", label: "Peaks" },
+  { href: "/strength", label: "Strength" },
   { href: "/dashboard", label: "Dashboard" },
   { href: "/metrics", label: "Metrics" },
   { href: "/settings", label: "Settings" },
