@@ -152,6 +152,12 @@ export default async function SystemPage({ searchParams }: { searchParams: Promi
         <McpToken url={mcpUrl} hasToken={!!tokenRow.data} />
       </section>
 
+      <section className="panel" aria-label="Export">
+        <h3>Your data</h3>
+        <p className="small muted" style={{ marginTop: 0 }}>Every table as JSON, the main ones also as CSV, in one zip. It is stored privately and opens through a link that expires after an hour; the last three exports are kept. Original .FIT files stay in storage.</p>
+        <a className="button small-btn" href="/api/export">Export all my data</a>
+      </section>
+
       <section className="panel" aria-label="Activity log">
         <h3>Activity log</h3>
         <p className="small muted">The last {events.length} actions, from you, the rules, the coach and the sync.</p>

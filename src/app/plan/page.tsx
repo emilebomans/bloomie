@@ -156,10 +156,13 @@ export default async function PlanPage({ searchParams }: { searchParams: Promise
                     </p>
                   ) : null;
                 })()}
-                <form action={deleteEvent} style={{ marginTop: 8 }}>
-                  <input type="hidden" name="id" value={e.id} />
-                  <button type="submit" className="quiet small-btn">Remove</button>
-                </form>
+                <div className="row" style={{ marginTop: 8, gap: 8 }}>
+                  <Link className="button quiet small-btn" href={`/plan/race/${e.id}`}>Race-day sheet</Link>
+                  <form action={deleteEvent}>
+                    <input type="hidden" name="id" value={e.id} />
+                    <button type="submit" className="quiet small-btn">Remove</button>
+                  </form>
+                </div>
               </section>
             );
           })}

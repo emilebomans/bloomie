@@ -16,8 +16,8 @@ import { CalendarDnD } from "@/components/plan/CalendarDnD.tsx";
 
 export const dynamic = "force-dynamic";
 
-export default async function CalendarPage({ searchParams }: { searchParams: Promise<{ m?: string; blocked?: string; replanned?: string }> }) {
-  const { m, blocked, replanned } = await searchParams;
+export default async function CalendarPage({ searchParams }: { searchParams: Promise<{ m?: string; blocked?: string; replanned?: string; added?: string }> }) {
+  const { m, blocked, replanned, added } = await searchParams;
   const today = todayIso(TIME_ZONE);
   const monthStart = /^\d{4}-\d{2}$/.test(m ?? "") ? `${m}-01` : `${today.slice(0, 7)}-01`;
   const monthEnd = addDays(`${addDays(monthStart, 32).slice(0, 7)}-01`, -1);
@@ -28,7 +28,7 @@ export default async function CalendarPage({ searchParams }: { searchParams: Pro
   const [acts, health, load, zones] = await Promise.all([
     db
       .from("activities")
-      .select("id, local_date, start_time, name, sport, duration_s, distance_m, tss, elevation_gain_m, power:raw->>avgPower")
+      .select("id, local_date, start_time, name, sport, duration_s, distance_m, tss, elevation_gain_m, power:raw->>avgPower, source")
       .gte("local_date", gridStart)
       .lte("local_date", gridEnd)
       .order("start_time"),
@@ -72,6 +72,7 @@ export default async function CalendarPage({ searchParams }: { searchParams: Pro
         <>
           {blocked ? <p className="notice warn" role="alert">Not added: {blocked}</p> : null}
           {replanned ? <p className="notice" role="status">{replanned}</p> : null}
+          {added ? <p className="notice" role="status">{added}.</p> : null}
           <BlocksPanel blocks={upcoming} today={today} />
           <CalendarDnD />
           <PlanChanges changes={changes} back={`/calendar?m=${monthStart.slice(0, 7)}`} />

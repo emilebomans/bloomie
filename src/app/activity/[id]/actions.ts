@@ -135,7 +135,7 @@ export async function copyLastSets(formData: FormData) {
   redirect(`/activity/${id}?saved=sets`);
 }
 
-/** One-tap RPE for a strength session, which sets its load (sRPE). */
+/** One-tap RPE (strength page, activity page, Today), which can set the load (sRPE). */
 export async function saveRpe(formData: FormData) {
   const id = Number(formData.get("activity_id"));
   const rpe = intOrNull(formData.get("rpe"), 1, 10);
@@ -148,5 +148,7 @@ export async function saveRpe(formData: FormData) {
   await emitEvent(db, { type: "workout.logged", source: "you", entity: "activity", entityId: id, payload: { rpe } });
   revalidatePath(`/activity/${id}`);
   revalidatePath("/strength");
-  redirect(String(formData.get("back") ?? "") === "strength" ? "/strength" : `/activity/${id}?saved=1`);
+  revalidatePath("/");
+  const back = String(formData.get("back") ?? "");
+  redirect(back === "strength" ? "/strength" : back === "today" ? "/?rated=1" : `/activity/${id}?saved=1`);
 }
