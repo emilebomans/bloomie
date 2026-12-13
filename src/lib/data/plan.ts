@@ -30,10 +30,12 @@ export type SessionRow = {
   planned_duration_s: number | null;
   planned_distance_m: number | null;
   planned_tss: number | null;
+  /** Local clock time "HH:MM:SS" (Sprint 15+, work calendar); null = the slot's default. */
+  start_time?: string | null;
 };
 
 export const SESSION_COLS =
-  "id, plan_id, date, slot, session_type, title, workout_key, phase, structure, status, reason, rule, original, adjusted_on, created_by, planned_duration_s, planned_distance_m, planned_tss, variant, level";
+  "id, plan_id, date, slot, session_type, title, workout_key, phase, structure, status, reason, rule, original, adjusted_on, created_by, planned_duration_s, planned_distance_m, planned_tss, variant, level, start_time";
 
 export function planZones(z: ZoneRow | null): PlanZones {
   const b = hrBands(z);

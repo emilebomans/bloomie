@@ -1,3 +1,4 @@
+import { setSessionTime } from "@/app/settings/calendar/actions.ts";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { createClient } from "@/lib/supabase/server.ts";
@@ -15,9 +16,9 @@ import { moveSessionForm } from "@/app/plan/compiler-actions.ts";
 
 export const dynamic = "force-dynamic";
 
-export default async function SessionPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ moved?: string; blocked?: string }> }) {
+export default async function SessionPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ moved?: string; blocked?: string; timed?: string; error?: string }> }) {
   const { id } = await params;
-  const { moved, blocked } = await searchParams;
+  const { moved, blocked, timed, error } = await searchParams;
   const db = await createClient();
   const { data } = await db.from("plan_sessions").select(SESSION_COLS).eq("id", Number(id)).maybeSingle();
   const s = data as SessionRow | null;
@@ -40,6 +41,8 @@ export default async function SessionPage({ params, searchParams }: { params: Pr
       </div>
       {moved ? <p className="notice" role="status" style={{ maxWidth: 720 }}>Moved. The rules checked it first.</p> : null}
       {blocked ? <p className="notice warn" role="alert" style={{ maxWidth: 720 }}>{blocked}</p> : null}
+      {timed ? <p className="notice" role="status" style={{ maxWidth: 720 }}>Time saved; the calendar invite follows.</p> : null}
+      {error ? <p className="notice warn" role="alert" style={{ maxWidth: 720 }}>{error}</p> : null}
       <section className="panel" style={{ maxWidth: 720 }}>
         <SessionCard s={s} z={planZones(zones)} match={m} back="calendar" />
         {s.status === "planned" && s.date >= todayIso(TIME_ZONE) && !m?.activityId ? (
@@ -47,6 +50,14 @@ export default async function SessionPage({ params, searchParams }: { params: Pr
             <input type="hidden" name="id" value={s.id} />
             <label className="small">Move to <input name="date" type="date" min={todayIso(TIME_ZONE)} defaultValue={s.date} required /></label>
             <button type="submit" className="quiet small-btn">Move</button>
+          </form>
+        ) : null}
+        {s.status === "planned" && s.date >= todayIso(TIME_ZONE) && s.session_type !== "rest" ? (
+          <form action={setSessionTime} className="row" style={{ gap: 8, marginTop: 8, alignItems: "end" }}>
+            <input type="hidden" name="id" value={s.id} />
+            <label className="small">Start time <input name="start_time" type="time" defaultValue={s.start_time ? s.start_time.slice(0, 5) : ""} /></label>
+            <button type="submit" className="quiet small-btn">Set time</button>
+            <span className="small muted">Empty = the default for {s.slot === "am" ? "mornings" : s.slot === "pm" ? "afternoons" : "the day"} (Settings → Calendar).</span>
           </form>
         ) : null}
       </section>
