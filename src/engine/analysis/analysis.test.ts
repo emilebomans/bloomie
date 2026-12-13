@@ -71,7 +71,7 @@ test("with a 5 × 1 km plan the same laps are graded one by one, against pace", 
   const x = analyzeIntervals({ samples: [], laps: THRESHOLD, planned: plannedReps(w, Z) })!;
   assert.equal(x.method, "plan-laps");
   assert.equal(x.reps.length, 5);
-  // Target 4:45–4:55; the real reps ran 4:26–4:41, so they're too fast (zones out of date).
+  // Target 4:45–4:55; the real reps ran 4:24–4:41, so they're too fast (zones out of date).
   assert.equal(x.reps[0].grade, "missed");
   assert.match(x.reps[0].note!, /too fast/);
   // The last lap is 622 m of a planned 1000: cut short.

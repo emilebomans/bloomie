@@ -41,7 +41,7 @@ Understand what happened in each session, rep by rep and set by set, and describ
 ## What the data showed
 
 - **Your interval sessions are structured on the watch**, so their reps come straight from the laps. Example: 20 Jan, 8 × 2 min at about 4:05/km, HR rising 6 bpm across the set.
-- **Your 1 km threshold reps on 13 Jan ran 4:26–4:41**, faster than the 4:45–4:55 target your zones give. Either the zones (threshold 4:50) are out of date, or those reps were above threshold. With a plan, those reps would show as too fast.
+- **Your 1 km threshold reps on 13 Jan ran 4:24–4:41**, faster than the 4:45–4:55 target your zones give. Either the zones (threshold 4:50) are out of date, or those reps were above threshold. With a plan, those reps would show as too fast.
 - **Your strength sessions come through as one long set without weights** (for example 65 "row" reps over 22 min on 10 Dec). Those aren't imported; the set editor is the way in.
 
 ## Differences from the backlog
