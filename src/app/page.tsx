@@ -24,6 +24,12 @@ import { matchPlan } from "@/engine/plan/compliance.ts";
 import { SessionCard } from "@/components/plan/SessionCard.tsx";
 import { recentPlanChanges } from "@/lib/data/plan-changes.ts";
 import { PlanChanges } from "@/components/plan/PlanChanges.tsx";
+import { latestReplan, loadLevels } from "@/lib/data/compiler.ts";
+import { variantsFor, VARIANT_LABEL } from "@/engine/plan/variants.ts";
+import { zoneSuggestion } from "@/engine/plan/zone-suggest.ts";
+import { sessionWorkout } from "@/lib/data/plan.ts";
+import { ReplanCard, VariantPicker, ZoneCard } from "@/components/plan/AdaptiveCards.tsx";
+import type { Workout } from "@/engine/plan/library.ts";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60; // room for the "Sync now" action
@@ -39,7 +45,7 @@ async function syncNow() {
 
 type ActivityRow = { id: number; local_date: string; name: string | null; sport: string; duration_s: number | null; distance_m: number | null; tss: number | null };
 
-export default async function Today({ searchParams }: { searchParams: Promise<{ checkin?: string; changed?: string; adapted?: string; kind?: string }> }) {
+export default async function Today({ searchParams }: { searchParams: Promise<{ checkin?: string; changed?: string; adapted?: string; kind?: string; blocked?: string; replanned?: string; zones?: string }> }) {
   const q = await searchParams;
   const supabase = await createClient();
   const today = todayIso(TIME_ZONE);
@@ -108,6 +114,30 @@ export default async function Today({ searchParams }: { searchParams: Promise<{ 
     today,
   ).byPlan;
   const ev = (nextEvent.data?.[0] ?? null) as { name: string; date: string; priority: string } | null;
+
+  // Sprint 12: versions of today's key session, the weekly re-plan and suggested zones.
+  const [levels, readyRow, replan, estRows, dismissed] = await Promise.all([
+    loadLevels(supabase, today).catch(() => null),
+    supabase.from("readiness_daily").select("color").eq("date", today).maybeSingle(),
+    latestReplan(supabase, today).catch(() => null),
+    supabase.from("threshold_estimates").select("date, quality, lthr, lt1_hr, lt2_mps").gte("date", addDays(today, -20)).order("date", { ascending: false }),
+    supabase.from("settings").select("value").eq("key", "zones.dismissed").maybeSingle(),
+  ]);
+  const readiness = ((readyRow.data as { color: "green" | "amber" | "red" } | null)?.color ?? null);
+  const variantsBy = new Map(
+    todayPlan
+      .filter((x) => x.status === "planned" && levels)
+      .map((x) => {
+        const base = (x.original?.structure?.workout as Workout | undefined) ?? sessionWorkout(x);
+        return [x.id, base ? variantsFor(base, levels!, pz, readiness) : []] as const;
+      }),
+  );
+  const suggestion = zoneSuggestion(
+    ((estRows.data ?? []) as { date: string; quality: string; lthr: number | null; lt1_hr: number | null; lt2_mps: number | null }[]).map((e) => ({ date: e.date, quality: e.quality, lthr: e.lthr === null ? null : Number(e.lthr), lt1Hr: e.lt1_hr === null ? null : Number(e.lt1_hr), lt2Mps: e.lt2_mps === null ? null : Number(e.lt2_mps) })),
+    zones ? { lthr: zones.lthr, lt1Hr: zones.lt1_hr, thresholdPace: zones.threshold_pace_s_per_km === null ? null : Number(zones.threshold_pace_s_per_km) } : null,
+    today,
+  );
+  const showSuggestion = suggestion && (dismissed.data as { value: string } | null)?.value !== suggestion.key ? suggestion : null;
   const l = state.load;
   const sync = lastSync.data?.[0] as { finished_at: string | null; ok: boolean | null } | undefined;
 
@@ -156,13 +186,23 @@ export default async function Today({ searchParams }: { searchParams: Promise<{ 
 
       <ReadinessCard state={state} today={today} />
 
+      {q.blocked ? <p className="notice warn" role="alert" style={{ marginBottom: 12 }}>Not changed: {q.blocked}</p> : null}
+      {q.zones ? <p className="notice" role="status" style={{ marginBottom: 12 }}>Zones updated. New sessions and targets use them from today.</p> : null}
+      {showSuggestion && zones ? <ZoneCard s={showSuggestion} current={{ lthr: zones.lthr }} /> : null}
+      {replan ? <ReplanCard r={replan} /> : null}
+
       <section className="panel" aria-label="Today's plan">
         <div className="chart-head">
           <h3>Plan</h3>
           {ev ? <span className="small muted">{ev.name} in {daysBetween(today, ev.date) >= 14 ? `${Math.floor(daysBetween(today, ev.date) / 7)} weeks` : `${daysBetween(today, ev.date)} days`}</span> : null}
         </div>
         {todayPlan.length ? (
-          todayPlan.map((x) => <SessionCard key={x.id} s={x} z={pz} match={todayMatch.get(x.id)} heat={heatToday} />)
+          todayPlan.map((x) => (
+            <div key={x.id}>
+              <SessionCard s={x} z={pz} match={todayMatch.get(x.id)} heat={heatToday} />
+              {todayMatch.get(x.id)?.activityId ? null : <VariantPicker sessionId={x.id} current={x.title ?? ""} chosen={x.variant ? VARIANT_LABEL[x.variant].toLowerCase() : null} variants={variantsBy.get(x.id) ?? []} />}
+            </div>
+          ))
         ) : (
           <p className="muted small" style={{ margin: 0 }}>Nothing planned today. <Link href="/plan">Plan</Link></p>
         )}

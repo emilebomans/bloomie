@@ -11,11 +11,13 @@ import { SessionCard } from "@/components/plan/SessionCard.tsx";
 import { recentPlanChanges } from "@/lib/data/plan-changes.ts";
 import { PlanChanges } from "@/components/plan/PlanChanges.tsx";
 import { getFlag } from "@/lib/data/settings.ts";
+import { moveSessionForm } from "@/app/plan/compiler-actions.ts";
 
 export const dynamic = "force-dynamic";
 
-export default async function SessionPage({ params }: { params: Promise<{ id: string }> }) {
+export default async function SessionPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ moved?: string; blocked?: string }> }) {
   const { id } = await params;
+  const { moved, blocked } = await searchParams;
   const db = await createClient();
   const { data } = await db.from("plan_sessions").select(SESSION_COLS).eq("id", Number(id)).maybeSingle();
   const s = data as SessionRow | null;
@@ -36,8 +38,17 @@ export default async function SessionPage({ params }: { params: Promise<{ id: st
           <h1>{fmtDayLong(s.date)}</h1>
         </div>
       </div>
+      {moved ? <p className="notice" role="status" style={{ maxWidth: 720 }}>Moved. The rules checked it first.</p> : null}
+      {blocked ? <p className="notice warn" role="alert" style={{ maxWidth: 720 }}>{blocked}</p> : null}
       <section className="panel" style={{ maxWidth: 720 }}>
         <SessionCard s={s} z={planZones(zones)} match={m} back="calendar" />
+        {s.status === "planned" && s.date >= todayIso(TIME_ZONE) && !m?.activityId ? (
+          <form action={moveSessionForm} className="row" style={{ gap: 8, marginTop: 12, alignItems: "end" }}>
+            <input type="hidden" name="id" value={s.id} />
+            <label className="small">Move to <input name="date" type="date" min={todayIso(TIME_ZONE)} defaultValue={s.date} required /></label>
+            <button type="submit" className="quiet small-btn">Move</button>
+          </form>
+        ) : null}
       </section>
       <div style={{ maxWidth: 720, marginTop: 16 }}>
         <PlanChanges changes={changes} back={`/plan/session/${s.id}`} title="Changes to this session" />

@@ -131,6 +131,33 @@ export const LIBRARY: Workout[] = [
     blocks: [wu(20), { repeat: 5, steps: [run(3, "hard", "3 min hard"), { kind: "recovery", label: "Easy jog", seconds: 120, zone: "recovery" }] }, cd()],
   },
   {
+    key: "vo2_4x4",
+    name: "4 × 4 min hard",
+    type: "hard",
+    sport: "running",
+    group: "Hard",
+    summary: "The classic VO2max session: 4 × 4 min at about 3K–5K effort, 3 min easy jog between.",
+    blocks: [wu(20), { repeat: 4, steps: [run(4, "hard", "4 min hard"), { kind: "recovery", label: "Easy jog", seconds: 180, zone: "recovery" }] }, cd()],
+  },
+  {
+    key: "vo2_5x4",
+    name: "5 × 4 min hard",
+    type: "hard",
+    sport: "running",
+    group: "Hard",
+    summary: "5 × 4 min at about 5K effort, 2.5 min jog. A step up from 4 × 4.",
+    blocks: [wu(20), { repeat: 5, steps: [run(4, "hard", "4 min hard"), { kind: "recovery", label: "Easy jog", seconds: 150, zone: "recovery" }] }, cd()],
+  },
+  {
+    key: "vo2_6x3",
+    name: "6 × 3 min hard",
+    type: "hard",
+    sport: "running",
+    group: "Hard",
+    summary: "6 × 3 min at about 5K effort, 2 min jog.",
+    blocks: [wu(20), { repeat: 6, steps: [run(3, "hard", "3 min hard"), { kind: "recovery", label: "Easy jog", seconds: 120, zone: "recovery" }] }, cd()],
+  },
+  {
     key: "mp_long",
     name: "Long run with 3 × 15 min at marathon pace",
     type: "long",
@@ -202,7 +229,24 @@ export function workoutByKey(key: string): Workout | null {
   m = /^long_(\d{2,3})$/.exec(key);
   if (m) return longRun(Number(m[1]));
   if (key === "race") return RACE;
+  // A library workout with a different number of reps, e.g. "thr_5x6@7" (Sprint 12 levels).
+  m = /^([a-z0-9_]+)@(\d{1,2})$/.exec(key);
+  if (m) {
+    const base = LIBRARY.find((w) => w.key === m![1]);
+    return base ? withReps(base, Number(m[2])) : null;
+  }
   return null;
+}
+
+/** The main repeat block set to `n` reps, the name's leading count updated ("5 × 6 min" → "7 × 6 min"). */
+export function withReps(w: Workout, n: number): Workout | null {
+  const i = w.blocks.findIndex(isRepeat);
+  if (i < 0 || n < 1) return null;
+  const base = w.key.split("@")[0];
+  const blocks = w.blocks.map((b, j) => (j === i && isRepeat(b) ? { ...b, repeat: n } : b));
+  const name = /\b\d+ × /.test(w.name) ? w.name.replace(/\b\d+ × /, `${n} × `) : `${w.name} (${n} reps)`;
+  const orig = (LIBRARY.find((x) => x.key === base)?.blocks.find(isRepeat) as { repeat: number } | undefined)?.repeat;
+  return { ...w, key: n === orig ? base : `${base}@${n}`, name, blocks };
 }
 
 // ---------- resolving ----------

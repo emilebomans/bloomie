@@ -9,6 +9,8 @@
 //  - No quality sessions on back-to-back days (a planned am/pm double day is one day).
 //  - At most 2 runs and 3 sessions a day.
 //  - At most 2 hard days in a row (a day with quality or a long run is hard).
+//  - No VO2max (hard) session the day after a long run, and no long run the
+//    day after a VO2max session: both lean on the same legs (Sprint 12).
 //  - No running while a sore spot on the legs or lower back is at 3/5 or worse.
 //  - A week's planned running may not go past 110% of the plan's target for
 //    that week (the plan itself rises at most 8% a week), or, without a plan,
@@ -144,6 +146,18 @@ export function checkChange(c: Change, st: GuardState): Check {
     for (let d = addDays(s.date, -1); hardDays.has(d); d = addDays(d, -1)) run++;
     for (let d = addDays(s.date, 1); hardDays.has(d); d = addDays(d, 1)) run++;
     if (run > 2) problems.push(`${s.title} on ${day(s.date)} would make ${run} hard days in a row; keep it to 2.`);
+  }
+
+  // No VO2max next to the long run.
+  for (const s of touched) {
+    for (const o of live) {
+      if (o === s) continue;
+      const gap = daysBetween(o.date, s.date);
+      if (s.type === "hard" && o.type === "long" && gap === 1) problems.push(`${s.title} on ${day(s.date)} is the day after the long run (${day(o.date)}): VO2max work needs fresh legs.`);
+      if (s.type === "long" && o.type === "hard" && gap === 1) problems.push(`The long run on ${day(s.date)} would come the day after ${o.title}.`);
+      if (s.type === "long" && o.type === "hard" && gap === -1) problems.push(`${o.title} on ${day(o.date)} would come the day after the long run.`);
+      if (s.type === "hard" && o.type === "long" && gap === -1) problems.push(`The long run on ${day(o.date)} would come the day after ${s.title}.`);
+    }
   }
 
   // A sore spot from the check-in: no running until it settles.

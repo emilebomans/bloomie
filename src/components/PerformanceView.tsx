@@ -39,6 +39,7 @@ export function PerformanceView({
   sports = [],
   vo2 = [],
   vVo2 = { mps: null, date: null },
+  levels = null,
 }: {
   range: string;
   today: string;
@@ -49,6 +50,8 @@ export function PerformanceView({
   sports?: SportFamily[];
   vo2?: Vo2Point[];
   vVo2?: { mps: number | null; date: string | null };
+  /** Progression levels panel (Sprint 12). */
+  levels?: React.ReactNode;
 }) {
   const sq = sport ? `&sport=${sport}` : "";
   const r = RANGES.find((x) => x.key === range) ?? RANGES[2];
@@ -79,6 +82,8 @@ export function PerformanceView({
           <p className="muted sub">Fitness is your 42-day training load, fatigue the 7-day load, form the gap between them.</p>
         </div>
       </div>
+
+      {levels}
 
       <nav className="filters" aria-label="Date range">
         {RANGES.map((x) => (

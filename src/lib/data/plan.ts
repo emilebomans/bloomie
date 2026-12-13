@@ -25,13 +25,15 @@ export type SessionRow = {
   original: { session_type: SessionType; title: string | null; structure: { workout?: Workout }; planned_duration_s: number | null; planned_tss: number | null } | null;
   adjusted_on: string | null;
   created_by: "rules" | "chat" | "user";
+  variant?: "productive" | "stretch" | "recovery" | "maintenance" | null;
+  level?: number | null;
   planned_duration_s: number | null;
   planned_distance_m: number | null;
   planned_tss: number | null;
 };
 
 export const SESSION_COLS =
-  "id, plan_id, date, slot, session_type, title, workout_key, phase, structure, status, reason, rule, original, adjusted_on, created_by, planned_duration_s, planned_distance_m, planned_tss";
+  "id, plan_id, date, slot, session_type, title, workout_key, phase, structure, status, reason, rule, original, adjusted_on, created_by, planned_duration_s, planned_distance_m, planned_tss, variant, level";
 
 export function planZones(z: ZoneRow | null): PlanZones {
   const b = hrBands(z);
@@ -70,7 +72,7 @@ export async function applyMorningRules(db: SupabaseClient, today: string, userI
   const { data: rows, error } = await own(db.from("plan_sessions").select(SESSION_COLS).eq("date", today).eq("status", "planned"));
   if (error) throw new Error(`Morning rules: ${error.message}`);
   // force (after a check-in): look again at sessions the rules checked but didn't change.
-  const pending = ((rows ?? []) as SessionRow[]).filter((r) => r.adjusted_on !== today || (opts.force && !r.original && r.rule !== "kept"));
+  const pending = ((rows ?? []) as SessionRow[]).filter((r) => r.adjusted_on !== today || (opts.force && (!r.original || (r.rule ?? "").startsWith("compiler.")) && r.rule !== "kept"));
   if (!pending.length) return { checked: 0, changed: 0, waiting: false };
 
   const [health, load, logs, zoneRes] = await Promise.all([
