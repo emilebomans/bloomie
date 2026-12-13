@@ -53,9 +53,15 @@ export type ActivityData = {
   planned?: { s: SessionRow; z: PlanZones; match: Match };
   /** How this session's load was worked out, with the override menu. */
   loadPanel?: React.ReactNode;
+  /** Title, two-sentence summary and note (Sprint 11). */
+  summaryCard?: React.ReactNode;
+  /** Intervals, planned against actual bands, decoupling, W′ balance. */
+  analysis?: React.ReactNode;
+  /** Sets, RPE and progress for strength sessions. */
+  strength?: React.ReactNode;
 };
 
-export function ActivityView({ a, laps, log, lactate, shoes, bands, stream, saved, action, medals = [], planned, loadPanel }: ActivityData) {
+export function ActivityView({ a, laps, log, lactate, shoes, bands, stream, saved, action, medals = [], planned, loadPanel, summaryCard, analysis, strength }: ActivityData) {
   const split: Split = intensitySplit(laps, bands.lthr, bands.lt1);
   const fam = sportFamily(a.sport);
   const isRun = fam === "run";
@@ -98,7 +104,8 @@ export function ActivityView({ a, laps, log, lactate, shoes, bands, stream, save
 
       <div className="split">
         <div>
-          <section className="panel" aria-label="Summary">
+          {summaryCard}
+          <section className="panel" aria-label="Stats">
             <div className="stats">
               <Stat k="Duration" v={fmtDuration(dur)} />
               {a.distance_m ? <Stat k="Distance" v={fmtKm(num(a.distance_m), 2)} /> : null}
@@ -144,8 +151,11 @@ export function ActivityView({ a, laps, log, lactate, shoes, bands, stream, save
             ) : null}
           </section>
 
-          <h2>Analyze</h2>
-          {stream ? (
+          {strength}
+          {analysis}
+
+          {fam === "strength" && !stream ? null : <h2>Analyze</h2>}
+          {fam === "strength" && !stream ? null : stream ? (
             <section className="panel">
               {isRun ? (
                 <SeriesPanel

@@ -8,6 +8,7 @@ import { extractFit, parseFit } from "./garmin/fit.ts";
 import { computeEstimates, isOutdoorRun, saveProfile } from "./thresholds.ts";
 import { computeDailyLoad, loadThresholdContext, scoreActivities, storeVo2, writeDailyLoad, writeScores, SCORE_COLS, type ScoreRow } from "./data/load.ts";
 import { emitEvent } from "./data/events.ts";
+import { refreshSummary } from "./summaries.ts";
 import { addDays } from "../engine/metrics/dates.ts";
 
 export type SyncOptions = {
@@ -34,6 +35,8 @@ export type SyncSummary = {
 
 const HEALTH_CHUNK_DAYS = 28;
 const PAGE = 100;
+/** Model summaries written per sync, to stay well inside the free tier. */
+const SUMMARY_LIMIT = 6;
 
 export async function runSync(o: SyncOptions): Promise<SyncSummary> {
   const log = o.log ?? (() => {});
@@ -59,6 +62,7 @@ export async function runSync(o: SyncOptions): Promise<SyncSummary> {
     summary.activities = stored.length;
 
     // 2. Original files and laps
+    const newIds = new Set<number>();
     if (o.downloadFiles !== false) {
       for (const a of stored.filter((s) => !s.fit_path)) {
         try {
@@ -75,6 +79,7 @@ export async function runSync(o: SyncOptions): Promise<SyncSummary> {
           if (isOutdoorRun(a.sport)) await saveProfile(db, userId, a, parsed.records);
           must(await db.from("activities").update({ fit_path: path }).eq("id", a.id));
           a.fit_path = path;
+          newIds.add(a.id);
           summary.newFiles++;
           log(`file ${a.garmin_id}: ${laps.length} laps`);
         } catch (e) {
@@ -91,6 +96,12 @@ export async function runSync(o: SyncOptions): Promise<SyncSummary> {
       await writeScores(db, await scoreActivities(db, stored, ctx));
     }
     await attempt(() => storeVo2(db, userId, stored), "VO2max", summary);
+
+    // 3b. Strength sets from new files, then titles and summaries for new activities (Sprint 11)
+    const fresh = stored.filter((a) => newIds.has(a.id));
+    for (const a of fresh.slice(0, SUMMARY_LIMIT)) {
+      await attempt(() => refreshSummary(db, a.id, undefined, userId), `summary for activity ${a.garmin_id}`, summary);
+    }
 
     // 4. Daily health, in chunks
     for (let start = o.from; start <= o.to; start = addDays(start, HEALTH_CHUNK_DAYS)) {

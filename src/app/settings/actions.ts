@@ -7,6 +7,7 @@ import { FLAGS, setFlag, type FlagName } from "@/lib/data/settings.ts";
 import { rescoreAll } from "@/lib/data/load.ts";
 import { todayIso } from "@/engine/metrics/dates.ts";
 import { TIME_ZONE } from "@/lib/env.ts";
+import { missingSummaries, refreshSummary } from "@/lib/summaries.ts";
 
 function paceToSeconds(v: string): number | null {
   const m = /^(\d{1,2}):(\d{2})$/.exec(v.trim());
@@ -136,4 +137,25 @@ export async function saveTrainingPlace(formData: FormData) {
   revalidatePath("/settings/system");
   revalidatePath("/");
   redirect("/settings/system?saved=place");
+}
+
+/** Writes model summaries for activities that only have a template one, newest first, a batch at a time. */
+export async function backfillSummaries() {
+  const db = await createClient();
+  const { data: me } = await db.auth.getUser();
+  if (!me.user) redirect("/login");
+  const ids = await missingSummaries(db, 12);
+  let written = 0;
+  let last = "";
+  const started = Date.now();
+  for (const id of ids) {
+    if (Date.now() - started > 45000) break; // stay inside the function's time limit
+    const r = await refreshSummary(db, id).catch((e) => ({ written: false, reason: e instanceof Error ? e.message : String(e) }));
+    if (r.written) written++;
+    else last = r.reason ?? "";
+    if (/429|quota|rate/i.test(last)) break; // free-tier limit: try again later
+  }
+  await emitEvent(db, { type: "summaries.backfill", source: "you", payload: { written, tried: ids.length, summary: `${written} summaries written` } });
+  revalidatePath("/settings/system");
+  redirect(`/settings/system?saved=summaries&n=${written}${last ? `&why=${encodeURIComponent(last.slice(0, 120))}` : ""}`);
 }

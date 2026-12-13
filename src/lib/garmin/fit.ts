@@ -3,6 +3,7 @@
 
 import { unzipSync } from "fflate";
 import { Decoder, Stream } from "@garmin/fitsdk";
+import { categoryLabel, normCategory, type StrengthSet } from "../../engine/analysis/strength.ts";
 
 export type ParsedLap = {
   lap_index: number;
@@ -31,6 +32,7 @@ export type FitRecord = {
   speedMps: number | null;
   hr: number | null;
   altitudeM: number | null;
+  powerW?: number | null;
 };
 
 function decode(fitBytes: Uint8Array): Record<string, Record<string, unknown>[]> {
@@ -43,10 +45,36 @@ export function parseLaps(fitBytes: Uint8Array): ParsedLap[] {
   return lapsFrom(decode(fitBytes));
 }
 
-/** Laps and second-by-second records from one decode. */
-export function parseFit(fitBytes: Uint8Array): { laps: ParsedLap[]; records: FitRecord[] } {
+/** Laps, second-by-second records and strength sets from one decode. */
+export function parseFit(fitBytes: Uint8Array): { laps: ParsedLap[]; records: FitRecord[]; sets: StrengthSet[] } {
   const messages = decode(fitBytes);
-  return { laps: lapsFrom(messages), records: recordsFrom(messages) };
+  return { laps: lapsFrom(messages), records: recordsFrom(messages), sets: setsFrom(messages) };
+}
+
+/** Strength sets as the watch logged them (set messages), named from the file's exercise titles where present. */
+export function setsFrom(messages: Record<string, Record<string, unknown>[]>): StrengthSet[] {
+  const titles = new Map<string, string>();
+  for (const t of messages.exerciseTitleMesgs ?? []) {
+    const name = typeof t.wktStepName === "string" ? t.wktStepName : null;
+    const cat = typeof t.exerciseCategory === "string" ? t.exerciseCategory : null;
+    if (name && cat) titles.set(`${cat}:${num(t.exerciseName) ?? ""}`, name);
+  }
+  return (messages.setMesgs ?? []).map((m, i) => {
+    const raw = Array.isArray(m.category) ? m.category[0] : m.category;
+    const cat = typeof raw === "string" && raw !== "unknown" ? raw : null;
+    const sub = Array.isArray(m.categorySubtype) ? num(m.categorySubtype[0]) : num(m.categorySubtype);
+    const kind = m.setType === "rest" ? "rest" : "active";
+    const weight = num(m.weight);
+    return {
+      order: i + 1,
+      exercise: kind === "rest" ? "Rest" : (cat && titles.get(`${cat}:${sub ?? ""}`)) || categoryLabel(cat),
+      category: normCategory(cat),
+      reps: kind === "rest" ? null : num(m.repetitions),
+      kg: weight && weight > 0 ? Math.round(weight * 10) / 10 : null,
+      seconds: num(m.duration),
+      kind,
+    } satisfies StrengthSet;
+  });
 }
 
 function recordsFrom(messages: Record<string, Record<string, unknown>[]>): FitRecord[] {
@@ -58,6 +86,7 @@ function recordsFrom(messages: Record<string, Record<string, unknown>[]>): FitRe
       speedMps: num(r.enhancedSpeed) ?? num(r.speed),
       hr: num(r.heartRate),
       altitudeM: num(r.enhancedAltitude) ?? num(r.altitude),
+      powerW: num(r.power),
     }));
 }
 

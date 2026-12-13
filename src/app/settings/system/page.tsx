@@ -4,16 +4,25 @@ import { createClient } from "@/lib/supabase/server.ts";
 import { systemHealth, REQUIRED_KEYS } from "@/lib/health.ts";
 import { FLAGS, getFlags, type FlagName } from "@/lib/data/settings.ts";
 import { recentEvents } from "@/lib/data/events.ts";
-import { saveTrainingPlace, toggleFlag } from "../actions.ts";
+import { backfillSummaries, saveTrainingPlace, toggleFlag } from "../actions.ts";
 import { trainingPlace } from "@/lib/weather.ts";
 import { SOURCE_LABEL, when } from "@/components/plan/PlanChanges.tsx";
 
 export const dynamic = "force-dynamic";
 
-export default async function SystemPage({ searchParams }: { searchParams: Promise<{ saved?: string; error?: string }> }) {
-  const { saved, error } = await searchParams;
+export const maxDuration = 60;
+
+export default async function SystemPage({ searchParams }: { searchParams: Promise<{ saved?: string; error?: string; n?: string; why?: string }> }) {
+  const { saved, error, n, why } = await searchParams;
   const db = await createClient();
-  const [health, flags, events, place] = await Promise.all([systemHealth(db), getFlags(db), recentEvents(db, 25), trainingPlace(db)]);
+  const [health, flags, events, place, sums, acts] = await Promise.all([
+    systemHealth(db),
+    getFlags(db),
+    recentEvents(db, 25),
+    trainingPlace(db),
+    db.from("activity_summaries").select("activity_id", { count: "exact", head: true }).neq("model", "template"),
+    db.from("activities").select("id", { count: "exact", head: true }),
+  ]);
   const required = new Set<string>(REQUIRED_KEYS);
   return (
     <main className="narrow">
@@ -26,7 +35,7 @@ export default async function SystemPage({ searchParams }: { searchParams: Promi
           <p className="muted sub small">Environment: {health.environment}</p>
         </div>
       </div>
-      {saved ? <p className="notice">Saved.</p> : null}
+      {saved === "summaries" ? <p className="notice">{n ?? 0} summaries written.{why ? ` Stopped: ${why}` : ""}</p> : saved ? <p className="notice">Saved.</p> : null}
 
       <section className={`panel${health.ok ? "" : " health-bad"}`} aria-label="Health">
         <h3>{health.ok ? "All good" : "Needs attention"}</h3>
@@ -97,6 +106,16 @@ export default async function SystemPage({ searchParams }: { searchParams: Promi
           <label className="small">Longitude <input name="lon" inputMode="decimal" defaultValue={place.lon} style={{ width: 80 }} /></label>
           <label className="small">Usual hour <input name="hour" type="number" min={0} max={23} defaultValue={place.hour} style={{ width: 56 }} /></label>
           <button type="submit" className="small-btn">Save</button>
+        </form>
+      </section>
+
+      <section className="panel" aria-label="Activity summaries">
+        <h3>Activity summaries</h3>
+        <p className="small muted">
+          {sums.count ?? 0} of {acts.count ?? 0} activities have a summary written by the free coach models; the rest show a template one until opened. New activities get one at the morning sync. Every number a model writes is checked against the activity&apos;s facts.
+        </p>
+        <form action={backfillSummaries}>
+          <button type="submit" className="small-btn">Write the next 12, newest first</button>
         </form>
       </section>
 
