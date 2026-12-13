@@ -2,12 +2,13 @@ import type { Metadata, Viewport } from "next";
 import type { ReactNode } from "react";
 import "./globals.css";
 import { Nav } from "@/components/Nav.tsx";
+import { Pwa } from "@/components/Pwa.tsx";
 
 export const metadata: Metadata = {
   title: "Bloomie",
   description: "Training dashboard and auto-coach",
   manifest: "/manifest.webmanifest",
-  icons: { icon: "/icon.svg", apple: "/icon.svg" },
+  icons: { icon: "/icon.svg", apple: "/apple-touch-icon.png" },
   appleWebApp: { capable: true, title: "Bloomie", statusBarStyle: "black-translucent" },
 };
 
@@ -22,6 +23,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
     <html lang="en">
       <body>
         <Nav />
+        <Pwa />
         {children}
       </body>
     </html>

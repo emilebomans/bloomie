@@ -19,18 +19,20 @@ import { sportFamily } from "@/engine/shared/sports.ts";
 import { AnalysisSections, SummaryCard } from "@/components/analysis/ActivityAnalysis.tsx";
 import { StrengthPanel } from "@/components/analysis/StrengthPanel.tsx";
 import { COMMON_EXERCISES } from "@/engine/analysis/strength.ts";
+import { ManualPanel } from "@/components/ManualPanel.tsx";
+import { deleteManualWorkout, updateManualWorkout } from "@/app/calendar/actions.ts";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 30;
 
-export default async function ActivityPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ saved?: string }> }) {
+export default async function ActivityPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ saved?: string; error?: string }> }) {
   const { id } = await params;
-  const { saved } = await searchParams;
+  const { saved, error } = await searchParams;
   const db = await createClient();
   const { data } = await db
     .from("activities")
     .select(
-      "id, local_date, start_time, name, sport, duration_s, moving_s, distance_m, avg_hr, max_hr, avg_speed_mps, gap_speed_mps, elevation_gain_m, tss, tss_method, fit_path, calories:raw->>calories, power:raw->>avgPower, elev_loss:raw->>elevationLoss, cadence:raw->>averageRunningCadenceInStepsPerMinute",
+      "id, local_date, start_time, name, sport, duration_s, moving_s, distance_m, avg_hr, max_hr, avg_speed_mps, gap_speed_mps, elevation_gain_m, tss, tss_method, fit_path, calories:raw->>calories, power:raw->>avgPower, elev_loss:raw->>elevationLoss, cadence:raw->>averageRunningCadenceInStepsPerMinute, source",
     )
     .eq("id", Number(id))
     .maybeSingle();
@@ -98,6 +100,7 @@ export default async function ActivityPage({ params, searchParams }: { params: P
       summaryCard={<SummaryCard id={a.id} s={summary} canWrite={providers().length > 0} />}
       analysis={analysis ? <AnalysisSections x={analysis} isRun={fam === "run"} /> : null}
       strength={strengthPanel}
+      manual={(a as Activity & { source?: string }).source === "manual" ? <ManualPanel a={a} error={error ?? null} actions={{ update: updateManualWorkout, remove: deleteManualWorkout }} /> : null}
     />
   );
 }

@@ -55,13 +55,15 @@ export type ActivityData = {
   loadPanel?: React.ReactNode;
   /** Title, two-sentence summary and note (Sprint 11). */
   summaryCard?: React.ReactNode;
+  /** Edit and delete for a workout added by hand (Sprint 15). */
+  manual?: React.ReactNode;
   /** Intervals, planned against actual bands, decoupling, W′ balance. */
   analysis?: React.ReactNode;
   /** Sets, RPE and progress for strength sessions. */
   strength?: React.ReactNode;
 };
 
-export function ActivityView({ a, laps, log, lactate, shoes, bands, stream, saved, action, medals = [], planned, loadPanel, summaryCard, analysis, strength }: ActivityData) {
+export function ActivityView({ a, laps, log, lactate, shoes, bands, stream, saved, action, medals = [], planned, loadPanel, summaryCard, analysis, strength, manual }: ActivityData) {
   const split: Split = intensitySplit(laps, bands.lthr, bands.lt1);
   const fam = sportFamily(a.sport);
   const isRun = fam === "run";
@@ -104,6 +106,7 @@ export function ActivityView({ a, laps, log, lactate, shoes, bands, stream, save
 
       <div className="split">
         <div>
+          {manual}
           {summaryCard}
           <section className="panel" aria-label="Stats">
             <div className="stats">

@@ -33,6 +33,8 @@ import type { Workout } from "@/engine/plan/library.ts";
 import { notesForToday } from "@/lib/data/notes.ts";
 import { loadFacts } from "@/lib/data/memory.ts";
 import { CoachNotes } from "@/components/CoachNote.tsx";
+import { RpeTap, type Unrated } from "@/components/RpeTap.tsx";
+import { saveRpe } from "@/app/activity/[id]/actions.ts";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60; // room for the "Sync now" action
@@ -48,7 +50,7 @@ async function syncNow() {
 
 type ActivityRow = { id: number; local_date: string; name: string | null; sport: string; duration_s: number | null; distance_m: number | null; tss: number | null };
 
-export default async function Today({ searchParams }: { searchParams: Promise<{ checkin?: string; changed?: string; adapted?: string; kind?: string; blocked?: string; replanned?: string; zones?: string }> }) {
+export default async function Today({ searchParams }: { searchParams: Promise<{ checkin?: string; changed?: string; adapted?: string; kind?: string; blocked?: string; replanned?: string; zones?: string; rated?: string }> }) {
   const q = await searchParams;
   const supabase = await createClient();
   const today = todayIso(TIME_ZONE);
@@ -58,6 +60,11 @@ export default async function Today({ searchParams }: { searchParams: Promise<{ 
     supabase.from("sync_runs").select("finished_at, ok").order("started_at", { ascending: false }).limit(1),
   ]);
   const weekStart = mondayOf(today);
+  // One-tap RPE: the last 3 days' sessions without one (Sprint 15).
+  const recentActs = ((activities.data ?? []) as Unrated[]).filter((a) => a.local_date >= addDays(today, -2));
+  const ratedRes = recentActs.length ? await supabase.from("workout_logs").select("activity_id").in("activity_id", recentActs.map((a) => a.id)).not("rpe", "is", null) : { data: [] };
+  const rated = new Set(((ratedRes.data ?? []) as { activity_id: number }[]).map((r) => Number(r.activity_id)));
+  const unrated = recentActs.filter((a) => !rated.has(a.id)).slice(0, 3);
   const [loadHist, weekActs, zones, efforts] = await Promise.all([
     supabase.from("daily_load").select("date, tss, ctl, atl, tsb").gte("date", addDays(today, -40)).lte("date", today).order("date"),
     supabase.from("activities").select("id, duration_s").gte("local_date", weekStart).lte("local_date", today),
@@ -191,6 +198,9 @@ export default async function Today({ searchParams }: { searchParams: Promise<{ 
       {q.adapted !== undefined ? <p className="notice" role="status" style={{ marginBottom: 12 }}>{q.adapted === "0" ? "Nothing in the plan needed changing." : `${q.adapted} session${q.adapted === "1" ? "" : "s"} eased. Each shows why on its day; Undo is under Recent plan changes.`}</p> : null}
 
       <ReadinessCard state={state} today={today} />
+
+      {q.rated ? <p className="notice" role="status" style={{ marginBottom: 12 }}>RPE saved; the session&apos;s load is updated.</p> : null}
+      <RpeTap items={unrated} action={saveRpe} />
 
       {q.blocked ? <p className="notice warn" role="alert" style={{ marginBottom: 12 }}>Not changed: {q.blocked}</p> : null}
       {q.zones ? <p className="notice" role="status" style={{ marginBottom: 12 }}>Zones updated. New sessions and targets use them from today.</p> : null}

@@ -27,7 +27,7 @@ export type Change =
   | { kind: "swap"; session_id: number; workout_key: string; reason: string }
   | { kind: "move"; session_id: number; new_date: string; reason: string }
   | { kind: "skip"; session_id: number; reason: string }
-  | { kind: "add"; date: string; workout_key: string; slot?: "am" | "pm" | "single"; reason: string };
+  | { kind: "add"; date: string; workout_key: string; slot?: "am" | "pm" | "single"; reason: string; /** A hand-made workout (Calendar → Add), checked as is instead of a library key. */ workout?: Workout };
 
 export type GuardSession = { id: number; date: string; slot: "am" | "pm" | "single"; type: SessionType; title: string; seconds: number; tss: number; running: boolean; status: string; sport?: string; key?: string };
 
@@ -75,7 +75,7 @@ export function applyToState(c: Change, st: GuardState): { after: GuardSession[]
   if (!c.reason?.trim()) problems.push("Every change needs a reason.");
 
   if (c.kind === "swap" || c.kind === "add") {
-    const w = workoutFor(c.workout_key);
+    const w = c.kind === "add" && c.workout ? c.workout : workoutFor(c.workout_key);
     if (!w) {
       problems.push(`"${c.workout_key}" isn't in the workout library.`);
       return { after, touched, harder, summary: "", problems };

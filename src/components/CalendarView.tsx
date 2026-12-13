@@ -18,6 +18,8 @@ export type Act = {
   tss: number | null;
   elevation_gain_m: number | null;
   power: string | null;
+  /** "manual" for workouts added by hand (Sprint 15). */
+  source?: string | null;
 };
 export type Health = { date: string; hrv_ms: number | null; resting_hr: number | null; sleep_h: number | null };
 export type Load = { date: string; ctl: number; atl: number; tsb: number };
@@ -71,6 +73,7 @@ export function CalendarView({ monthStart, today, activities, laps, health, load
           <Link className="button quiet" href={`/calendar?m=${prevMonth}`} aria-label="Previous month">Previous</Link>
           <Link className="button quiet" href="/calendar">This month</Link>
           <Link className="button quiet" href={`/calendar?m=${nextMonth}`} aria-label="Next month">Next</Link>
+          <Link className="button" href={`/calendar/add?date=${today >= monthStart && today <= monthEnd ? today : monthStart}`}>Add workout</Link>
         </div>
       </div>
       {top ? <div style={{ marginBottom: 12 }}>{top}</div> : null}
@@ -106,10 +109,13 @@ export function CalendarView({ monthStart, today, activities, laps, health, load
                 const cls = ["day", inMonth ? "" : "out", d === today ? "today" : "", dayActs.length || dayPlan.length ? "" : "empty", blocked ? "in-block" : ""].filter(Boolean).join(" ");
                 return (
                   <div className={cls} key={d} data-date={d >= today ? d : undefined} title={blocked ? `${blocked.kind === "illness" ? "Ill" : blocked.kind === "work" ? "Heavy work" : "Travel"}` : undefined}>
-                    <Link href={`/metrics/${d}`} className="day-date" aria-label={`Metrics for ${d}`}>
-                      <strong>{Number(d.slice(8))}</strong>
-                      <span className="mobile-only">{WEEKDAYS[days.indexOf(d)]}</span>
-                    </Link>
+                    <div className="day-top">
+                      <Link href={`/metrics/${d}`} className="day-date" aria-label={`Metrics for ${d}`}>
+                        <strong>{Number(d.slice(8))}</strong>
+                        <span className="mobile-only">{WEEKDAYS[days.indexOf(d)]}</span>
+                      </Link>
+                      <Link href={`/calendar/add?date=${d}`} className="day-add" aria-label={`Add a workout on ${d}`} title="Add a workout">+</Link>
+                    </div>
                     <div className="day-body">
                       {h && (h.sleep_h || h.hrv_ms || h.resting_hr) ? (
                         <Link href={`/metrics/${d}`} className="day-metrics">
@@ -171,8 +177,8 @@ function BrickCard({ bike, run }: { bike: Act; run: Act }) {
 function WorkoutCard({ a, split, match }: { a: Act; split: Split; match?: Match }) {
   const fam = sportFamily(a.sport);
   return (
-    <Link href={`/activity/${a.id}`} className={`wk ${fam}${match ? ` c-${match.compliance}` : ""}`} title={match ? `${COMPLIANCE_LABEL[match.compliance]}${match.ratio ? `, ${Math.round(match.ratio * 100)}% of plan` : ""}` : undefined}>
-      <div className="t">{a.name ?? FAMILY_LABEL[fam]}</div>
+    <Link href={`/activity/${a.id}`} className={`wk ${fam}${match ? ` c-${match.compliance}` : ""}`} title={match ? `${COMPLIANCE_LABEL[match.compliance]}${match.ratio ? `, ${Math.round(match.ratio * 100)}% of plan` : ""}` : a.source === "manual" ? "Added by hand" : undefined}>
+      <div className="t">{a.source === "manual" ? "✎ " : ""}{a.name ?? FAMILY_LABEL[fam]}</div>
       <div className="m">
         {[fmtDuration(num(a.duration_s)), fmtKm(num(a.distance_m)), a.tss !== null ? `${Math.round(Number(a.tss))} TSS` : ""].filter(Boolean).join(", ")}
       </div>

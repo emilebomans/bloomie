@@ -11,6 +11,8 @@ import { levelHistory, loadLevels } from "@/lib/data/compiler.ts";
 import { LevelsPanel } from "@/components/plan/LevelsPanel.tsx";
 import { OffBikePanel } from "@/components/plan/OffBikePanel.tsx";
 import { triContext } from "@/lib/data/tri.ts";
+import { loadResponse } from "@/lib/data/response.ts";
+import { ResponsePanel } from "@/components/ResponsePanel.tsx";
 
 export const dynamic = "force-dynamic";
 
@@ -29,7 +31,7 @@ export default async function PerformancePage({ searchParams }: { searchParams: 
     db.from("vo2max_readings").select("date, sport, value").order("date"),
     db.from("activity_profiles").select("local_date, best").gte("local_date", addDays(today, -120)),
   ]);
-  const [lv, lh, tri] = await Promise.all([loadLevels(db, today).catch(() => null), levelHistory(db).catch(() => []), triContext(db, today).catch(() => null)]);
+  const [lv, lh, tri, resp] = await Promise.all([loadLevels(db, today).catch(() => null), levelHistory(db).catch(() => []), triContext(db, today).catch(() => null), loadResponse(db).catch(() => null)]);
   const present = FAMILIES.filter((f) => (sports as { sport: string }[]).some((a) => sportFamily(a.sport) === f));
   const v = speedAtVo2max(((runs.data ?? []) as { local_date: string; best: RunBest["best"] }[]).map((r) => ({ date: r.local_date, best: r.best })), today);
   return (
@@ -47,6 +49,7 @@ export default async function PerformancePage({ searchParams }: { searchParams: 
         <>
           {lv ? <LevelsPanel levels={lv} history={lh} /> : null}
           {tri && (tri.bricks.length || family === "bike" || family === "run") ? <OffBikePanel bricks={tri.bricks} cost={tri.offBike} /> : null}
+          {resp && (!family || family === "run") ? <ResponsePanel r={resp} /> : null}
         </>
       }
     />
