@@ -47,7 +47,7 @@ One plan for swim, bike, run and strength, from race goal to watch.
 
 - **3 bricks in your history:** 7 Feb 2023 (virtual ride, then a treadmill run 6 min later), 22 Apr 2023 (15 min) and 14 May 2026 (indoor ride, then a treadmill run 9 min later). Performance shows each against your fresh runs. Two of the three runs were on a treadmill, where pace depends on the treadmill's calibration.
 - **No FTP or CSS set yet.** Bike targets use heart rate (bike LTHR 175 by default), swim targets the 2:00/100 m default, and predictions say so and widen. Your last swim was in 2023, so a CSS test (400 m and 200 m time trials) is worth doing before a triathlon plan; Settings → Sports turns the two times into CSS.
-- **Outdoor rides of 45 min or more in the last 120 days:** none since Aug, so bike predictions fall back to 28 km/h until there's FTP or recent rides.
+- **No outdoor rides of 45 min or more in the last 120 days** (the last was 28 May), so bike predictions fall back to 28 km/h until there's an FTP or recent rides.
 
 ## Differences from the backlog
 
