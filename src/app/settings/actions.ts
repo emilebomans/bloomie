@@ -8,6 +8,7 @@ import { rescoreAll } from "@/lib/data/load.ts";
 import { todayIso } from "@/engine/metrics/dates.ts";
 import { TIME_ZONE } from "@/lib/env.ts";
 import { missingSummaries, refreshSummary } from "@/lib/summaries.ts";
+import { hashToken, newToken } from "@/lib/mcp.ts";
 
 function paceToSeconds(v: string): number | null {
   const m = /^(\d{1,2}):(\d{2})$/.exec(v.trim());
@@ -158,4 +159,16 @@ export async function backfillSummaries() {
   await emitEvent(db, { type: "summaries.backfill", source: "you", payload: { written, tried: ids.length, summary: `${written} summaries written` } });
   revalidatePath("/settings/system");
   redirect(`/settings/system?saved=summaries&n=${written}${last ? `&why=${encodeURIComponent(last.slice(0, 120))}` : ""}`);
+}
+
+/** A new personal token for the MCP server. Only its hash is stored; the token is shown once. */
+export async function createMcpToken(): Promise<string> {
+  const db = await createClient();
+  const { data: me } = await db.auth.getUser();
+  if (!me.user) throw new Error("Signed out");
+  const token = newToken();
+  const { error } = await db.from("settings").upsert({ key: "mcp.token_hash", value: hashToken(token), updated_at: new Date().toISOString() }, { onConflict: "user_id,key" });
+  if (error) throw new Error(error.message);
+  await emitEvent(db, { type: "mcp.token", source: "you", payload: { summary: "New MCP token; the old one stops working" } });
+  return token;
 }

@@ -17,6 +17,10 @@ import { capFor, checkChange, type Change, type Check } from "../../engine/guard
 import { guardState } from "./state.ts";
 import { mondayOf } from "../../engine/shared/format.ts";
 import type { Ctx } from "../../engine/insights/types.ts";
+import { page } from "../../engine/coach/budget.ts";
+import { blockLabel, previewBlock, type NewBlock } from "../data/compiler.ts";
+import type { FactKind, Avoid } from "../../engine/coach/memory.ts";
+import { WEEKDAY } from "../../engine/coach/memory.ts";
 
 export const TOOLS = [
   { name: "get_overview", description: "Today at a glance: readiness (HRV, resting HR, sleep), fitness/fatigue/form, zones, today's and tomorrow's planned sessions with any morning-rule change, the next race, and the top Insights gaps. Call this first.", input_schema: { type: "object", properties: {} } },
@@ -39,6 +43,44 @@ export const TOOLS = [
   { name: "get_predictions", description: "Race predictions, fitness/form forecast to the A race, HRV and resting-HR trends, the personal risk model and threshold calibration.", input_schema: { type: "object", properties: {} } },
   { name: "get_library", description: "Workout library keys with names, types, summaries and minutes. Easy and long runs of any length use keys like easy_40, easy_strides_40_6 or long_75. Use 'rest' for a rest day.", input_schema: { type: "object", properties: {} } },
   {
+    name: "get_more",
+    description: "The next page of a tool result that was cut at 2,000 characters. Pass the id and page from the cut note.",
+    input_schema: { type: "object", properties: { id: { type: "string" }, page: { type: "integer" } }, required: ["id", "page"] },
+  },
+  {
+    name: "propose_week_change",
+    description:
+      "For travel, illness or a heavy work week: rebuild the affected days with the plan compiler (what's missing is swapped, key runs moved to free days when the rules allow, illness rests then eases back) and show the athlete the whole result as ONE card to accept. Nothing is saved until they accept.",
+    input_schema: {
+      type: "object",
+      properties: {
+        kind: { type: "string", enum: ["travel", "illness", "work"] },
+        start: { type: "string", description: "YYYY-MM-DD" },
+        end: { type: "string", description: "YYYY-MM-DD, inclusive" },
+        missing: { type: "array", items: { type: "string", enum: ["run", "gym", "bike", "pool"] }, description: "For travel: what isn't possible there." },
+        note: { type: "string", description: "Short label, e.g. London" },
+        reason: { type: "string" },
+      },
+      required: ["kind", "start", "end", "reason"],
+    },
+  },
+  {
+    name: "remember_fact",
+    description:
+      "Suggest remembering something lasting the athlete told you (a day they can't train, a preference, an injury history, a goal). Creates a 'Remember this?' card; it's stored only if they confirm. For a weekday to keep free, set avoid_weekday (0 Sunday … 6 Saturday) and avoid_slot (pm for evenings, any for the whole day): once confirmed, the plan stops putting sessions there.",
+    input_schema: {
+      type: "object",
+      properties: {
+        kind: { type: "string", enum: ["avoid", "preference", "constraint", "goal", "other"] },
+        text: { type: "string", description: "One short sentence in the second person, e.g. 'You can't train on Tuesday evenings'." },
+        avoid_weekday: { type: "integer" },
+        avoid_slot: { type: "string", enum: ["pm", "any"] },
+        reason: { type: "string" },
+      },
+      required: ["kind", "text", "reason"],
+    },
+  },
+  {
     name: "propose_change",
     description:
       "Propose ONE change to the plan for the athlete to accept or decline. It is checked against the safety rules first; the result says whether it passed and why not. Only passed proposals are shown to the athlete. Kinds: swap (session_id, workout_key), move (session_id, new_date), skip (session_id), add (date, workout_key, slot).",
@@ -58,7 +100,13 @@ export const TOOLS = [
   },
 ] as const;
 
-export type Proposal = { change: Change; check: Check; status: "pending" | "accepted" | "declined" | "blocked"; note?: string };
+type Status = "pending" | "accepted" | "declined" | "blocked";
+export type WeekProposal = { kind: "week"; block: NewBlock; lines: string[]; problems: string[]; reason: string; status: Status; note?: string };
+export type FactProposal = { kind: "fact"; fact: { kind: FactKind; text: string; data: { avoid?: Avoid } | null; key: string }; reason: string; status: Status; note?: string };
+export type ChangeProposal = { kind?: "change"; change: Change; check: Check; status: Status; note?: string };
+export type Proposal = ChangeProposal | WeekProposal | FactProposal;
+export const isWeek = (p: Proposal): p is WeekProposal => p.kind === "week";
+export const isFact = (p: Proposal): p is FactProposal => p.kind === "fact";
 
 const clampRange = (from: string, to: string, max: number) => {
   const f = /^\d{4}-\d{2}-\d{2}$/.test(from) ? from : addDays(to, -14);
@@ -74,6 +122,11 @@ export class CoachTools {
   readonly log: { tool: string; input: unknown }[] = [];
   private db: SupabaseClient;
   private today: string;
+  private kept = new Map<string, string>();
+  /** A cut tool result, kept for get_more during this turn. */
+  keep(id: string, full: string) {
+    this.kept.set(id, full);
+  }
   constructor(db: SupabaseClient, today: string) {
     this.db = db;
     this.today = today;
@@ -103,6 +156,14 @@ export class CoachTools {
         return LIBRARY.map((w) => ({ key: w.key, name: w.name, type: w.type, group: w.group, summary: w.summary }));
       case "propose_change":
         return this.propose(input);
+      case "get_more": {
+        const full = this.kept.get(String(input.id ?? ""));
+        return full ? page(full, Number(input.page ?? 2)) : { error: `No cut result with id ${String(input.id)} in this reply.` };
+      }
+      case "propose_week_change":
+        return this.proposeWeek(input);
+      case "remember_fact":
+        return this.rememberFact(input);
       default:
         return { error: `Unknown tool ${name}` };
     }
@@ -186,6 +247,33 @@ export class CoachTools {
       riskModel: p.risk.status === "ready" ? { todayChance: r1((p.risk.today ?? 0) * 100), usualChance: r1(p.risk.model.baseRate * 100), strongestSignals: p.risk.signals.slice(0, 3).map((s) => `${s.label}: odds × ${s.oddsPerSd.toFixed(2)} per SD`) } : { status: "learning", days: p.risk.days, badDays: p.risk.events },
       thresholdCalibration: p.calibration.status,
     };
+  }
+
+  private async proposeWeek(input: Record<string, unknown>) {
+    const kind = String(input.kind ?? "");
+    const start = String(input.start ?? "");
+    const end = String(input.end ?? start);
+    if (!["travel", "illness", "work"].includes(kind) || !/^\d{4}-\d{2}-\d{2}$/.test(start) || !/^\d{4}-\d{2}-\d{2}$/.test(end) || end < start) return { passed: false, problems: ["Give kind and start/end dates as YYYY-MM-DD, end on or after start."] };
+    if (end < this.today || daysBetween(this.today, start) > 90) return { passed: false, problems: ["Only dates from today to 90 days ahead."] };
+    if (this.proposals.length >= 5) return { passed: false, problems: ["At most 5 proposals per reply."] };
+    const missing = (Array.isArray(input.missing) ? input.missing : []).map(String).filter((m): m is "run" | "gym" | "bike" | "pool" => ["run", "gym", "bike", "pool"].includes(m));
+    const block: NewBlock = { start, end, kind: kind as NewBlock["kind"], missing: kind === "travel" ? missing : [], note: input.note ? String(input.note).slice(0, 80) : null };
+    const r = await previewBlock(this.db, block, this.today);
+    this.proposals.push({ kind: "week", block, lines: r.lines, problems: r.problems, reason: String(input.reason ?? "").slice(0, 300), status: "pending" });
+    return { passed: true, shownToAthleteAs: `${blockLabel(block)} ${start} to ${end}: ${r.lines.length} changes`, changes: r.lines, couldNotFix: r.problems, note: "Shown as one card; every change was checked by the safety rules. Nothing is saved until the athlete accepts." };
+  }
+
+  private async rememberFact(input: Record<string, unknown>) {
+    const kind = String(input.kind ?? "other") as FactKind;
+    const text = String(input.text ?? "").trim().slice(0, 300);
+    if (!text) return { passed: false, problems: ["Give the fact as one sentence."] };
+    if (this.proposals.length >= 5) return { passed: false, problems: ["At most 5 proposals per reply."] };
+    const wd = Number(input.avoid_weekday);
+    const avoid: Avoid | undefined = kind === "avoid" && Number.isInteger(wd) && wd >= 0 && wd <= 6 ? { weekday: wd, slot: input.avoid_slot === "pm" ? "pm" : "any" } : undefined;
+    if (kind === "avoid" && !avoid) return { passed: false, problems: ["For avoid, give avoid_weekday (0 Sunday … 6 Saturday) and avoid_slot."] };
+    const key = avoid ? `avoid:${avoid.weekday}:${avoid.slot}` : `said:${text.toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 60)}`;
+    this.proposals.push({ kind: "fact", fact: { kind, text, data: avoid ? { avoid } : null, key }, reason: String(input.reason ?? "").slice(0, 300), status: "pending" });
+    return { passed: true, shownToAthleteAs: `Remember this? ${text}${avoid ? ` (plan keeps ${WEEKDAY[avoid.weekday]}${avoid.slot === "pm" ? " evenings" : "s"} free)` : ""}`, note: "Stored only if the athlete confirms." };
   }
 
   private async propose(input: Record<string, unknown>) {

@@ -206,7 +206,8 @@ test("over 1,000 random plans, blocks and levels the compiler never adds a broke
     const caps: Record<string, number> = {};
     for (const w of plan.weeks) caps[w.week_start] = w.hours * 1.1;
     const lv = levels(1 + r() * 9, 1 + r() * 9, 1 + r() * 9);
-    const res = compile({ today, from: today, to: addDays(today, 13), sessions, blocks, levels: lv, zones: Z, weekCaps: caps });
+    const avoid = r() < 0.3 ? [{ weekday: Math.floor(r() * 7), slot: (r() < 0.5 ? "pm" : "any") as "pm" | "any", text: "Avoid that day" }] : [];
+    const res = compile({ today, from: today, to: addDays(today, 13), sessions, blocks, levels: lv, zones: Z, weekCaps: caps, avoid });
     edits += res.edits.length;
     const out = sessions.map((s) => res.edits.find((e) => e.id === s.id)?.after ?? s);
     const before = new Set(scheduleProblems(sessions, Z, caps).map((p) => p.key));

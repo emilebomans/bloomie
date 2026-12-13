@@ -2,7 +2,7 @@
 // proposes plan changes that you accept or decline.
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/server.ts";
-import type { Proposal } from "@/lib/coach/tools.ts";
+import { isFact, isWeek, type Proposal } from "@/lib/coach/tools.ts";
 import { clearChat, decide, sendMessage } from "./actions.ts";
 import { providers } from "@/lib/coach/run.ts";
 
@@ -12,6 +12,7 @@ export const maxDuration = 60;
 type Row = { id: number; created_at: string; role: "user" | "assistant"; content: string; proposed_change: { proposals?: Proposal[] } | null; tool_calls: { tool: string; input: unknown }[]; usage: { provider?: string; model?: string; fallbacks?: string[] } | null };
 
 const SUGGESTIONS = [
+  "I'm in London Monday to Wednesday next week, no gym and no time to run. Rebuild the week.",
   "How should I train this week, given how I've slept and recovered?",
   "Why did the morning rules change today's session?",
   "What's the one gap I should fix first, and why?",
@@ -55,7 +56,7 @@ export default async function CoachPage() {
       <div className="page-head">
         <div>
           <h1>Coach</h1>
-          <p className="muted sub">Ask about your training. The coach reads your data, plan and insights; any change it suggests waits for you to accept it, and the safety rules have to allow it.</p>
+          <p className="muted sub">Ask about your training. The coach reads your data, plan and insights; any change it suggests waits for you to accept it, and the safety rules have to allow it. <Link href="/coach/record">Track record</Link> · <Link href="/settings/memory">What it knows about you</Link></p>
         </div>
         {rows.length ? (
           <form action={clearChat}>
@@ -86,13 +87,29 @@ export default async function CoachPage() {
             ) : null}
             {(m.proposed_change?.proposals ?? []).map((p, j) => (
               <div key={j} className={`proposal ${p.status}`}>
-                <div><strong>{p.check.summary}</strong></div>
-                <p className="small" style={{ margin: "2px 0 6px" }}>{p.change.reason}</p>
+                {isWeek(p) ? (
+                  <>
+                    <div><strong>{p.block.kind === "travel" ? "Travel" : p.block.kind === "illness" ? "Ill" : "Heavy work week"}{p.block.note ? ` (${p.block.note})` : ""}, {p.block.start} to {p.block.end}: {p.lines.length ? `${p.lines.length} change${p.lines.length === 1 ? "" : "s"}` : "nothing needs to change"}</strong></div>
+                    <p className="small" style={{ margin: "2px 0 4px" }}>{p.reason}</p>
+                    {p.lines.length ? <ul className="small" style={{ margin: "0 0 6px", paddingLeft: 18 }}>{p.lines.map((l) => <li key={l}>{l}</li>)}</ul> : null}
+                    {p.problems.length ? <p className="small muted" style={{ margin: "0 0 6px" }}>{p.problems.join(" ")}</p> : null}
+                  </>
+                ) : isFact(p) ? (
+                  <>
+                    <div><strong>Remember this? {p.fact.text}</strong></div>
+                    <p className="small" style={{ margin: "2px 0 6px" }}>{p.reason}{p.fact.data?.avoid ? " Once confirmed, the plan keeps that time free." : ""}</p>
+                  </>
+                ) : (
+                  <>
+                    <div><strong>{p.check.summary}</strong></div>
+                    <p className="small" style={{ margin: "2px 0 6px" }}>{p.change.reason}</p>
+                  </>
+                )}
                 {p.status === "pending" ? (
                   <form action={decide} className="row" style={{ gap: 6 }}>
                     <input type="hidden" name="message_id" value={m.id} />
                     <input type="hidden" name="index" value={j} />
-                    <button type="submit" name="decision" value="accept" className="small-btn">Accept</button>
+                    <button type="submit" name="decision" value="accept" className="small-btn">{isFact(p) ? "Remember" : "Accept"}</button>
                     <button type="submit" name="decision" value="decline" className="quiet small-btn">Decline</button>
                   </form>
                 ) : (

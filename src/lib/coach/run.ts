@@ -4,10 +4,13 @@
 // rate limit or an error, even in the middle of a turn.
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { CoachTools, TOOLS, type Proposal } from "./tools.ts";
+import { canUse, capResult, estimateTokens, type ProviderKey } from "../../engine/coach/budget.ts";
+import { limits, recordUsage, usageToday } from "./budget.ts";
+import { coachContext } from "./context.ts";
 
-export type Provider = { key: "gemini" | "groq"; label: string; url: string; model: string; apiKey: string; extra?: Record<string, unknown> };
+export type Provider = { key: ProviderKey; label: string; url: string; model: string; apiKey: string; extra?: Record<string, unknown> };
 
-/** Providers with a key set, in order. COACH_PROVIDERS can reorder them, e.g. "groq,gemini". */
+/** Providers with a key set, in order: Gemini, Cloudflare Workers AI, Groq. COACH_PROVIDERS can reorder them, e.g. "groq,gemini". */
 export function providers(env: Record<string, string | undefined> = process.env): Provider[] {
   const all: Record<string, Provider | null> = {
     gemini: env.GEMINI_API_KEY
@@ -20,30 +23,36 @@ export function providers(env: Record<string, string | undefined> = process.env)
           extra: { reasoning_effort: "low" },
         }
       : null,
+    cloudflare:
+      env.CLOUDFLARE_ACCOUNT_ID && env.CLOUDFLARE_AI_TOKEN
+        ? { key: "cloudflare", label: "Cloudflare Workers AI", url: `https://api.cloudflare.com/client/v4/accounts/${env.CLOUDFLARE_ACCOUNT_ID}/ai/v1/chat/completions`, model: env.CLOUDFLARE_MODEL || "@cf/meta/llama-3.3-70b-instruct-fp8-fast", apiKey: env.CLOUDFLARE_AI_TOKEN }
+        : null,
     groq: env.GROQ_API_KEY
       ? { key: "groq", label: "Groq", url: "https://api.groq.com/openai/v1/chat/completions", model: env.GROQ_MODEL || "qwen/qwen3.8-27b", apiKey: env.GROQ_API_KEY }
       : null,
   };
-  const order = (env.COACH_PROVIDERS || "gemini,groq").split(",").map((s) => s.trim());
+  const order = (env.COACH_PROVIDERS || "gemini,cloudflare,groq").split(",").map((s) => s.trim());
   return order.map((k) => all[k] ?? null).filter((p): p is Provider => p !== null);
 }
 
 const MAX_ROUNDS = 8;
-/** Tool results are cut to this many characters, to stay inside free-tier token limits. */
-const MAX_TOOL_CHARS = 24000;
-
-export const SYSTEM = (today: string) => `You are Bloomie's coach for one runner, Emile, who trains with a Norwegian-style approach: lots of easy running under LT1, controlled threshold intervals just under LT2 (around 2 to 3 mmol), long easy runs and strength.
+export const SYSTEM = (today: string, context = "") => `You are Bloomie's coach for one runner, Emile, who trains with a Norwegian-style approach: lots of easy running under LT1, controlled threshold intervals just under LT2 (around 2 to 3 mmol), long easy runs and strength.
 
 Today is ${today} (Europe/Brussels).
 
 How you work:
-- Read before you answer. Use the tools for every number you state; never guess or invent data. Start with get_overview unless the question is purely general.
+- The snapshot below is current; use it first. Use the tools for every other number you state; never guess or invent data. Tool results are cut at 2,000 characters; call get_more with the id it gives for the rest.
 - You can read everything, but you cannot change anything yourself. To change the plan, call propose_change, one change per call. Each proposal is checked against safety rules (no harder days while sick or in pain or on a poor-recovery morning, no quality sessions on back-to-back days, weekly running capped at 110% of the plan's target). If a proposal fails, say which rule stopped it; don't try to get around the rules.
 - The athlete accepts or declines each passed proposal on a card under your reply. Don't say a change is made.
 - Explain the why in plain language, briefly. When it helps, point to the Insights finding or the research behind it.
-- Be honest: if the data is thin (few runs, missing logs, wrist HR), say so. Don't flatter. Disagree when the data says so.
+- Be honest: if the data is thin (few runs, missing logs, wrist HR), say so. Don't flatter.
+- Reality check: disagree plainly when the data says so. A goal time well beyond the race prediction, a weekly volume jump over 10%, racing hard while form is under −25, or training through logged illness: say it isn't realistic or safe, give the number that shows it, and offer what is. Never agree just to please.
+- Travel, illness or a heavy work week: call propose_week_change with the dates and what's missing; the whole week is rebuilt by the plan compiler and shown as one card.
+- When the athlete states something lasting about themselves (a day they can't train, a preference, an injury history, a goal), call remember_fact. It only creates a "Remember this?" card; nothing is stored until they confirm.
 - You're not a doctor. For pain that lasts, chest symptoms, fainting or illness, say to see one and keep training easy or off.
-- Keep replies short: a few sentences or a short list. Use the athlete's units (km, min/km, bpm). No tables, no markdown headings.`;
+- Keep replies short: a few sentences or a short list. Use the athlete's units (km, min/km, bpm). No tables, no markdown headings.
+
+${context}`;
 
 type ToolCall = { id: string; type: "function"; function: { name: string; arguments: string }; [k: string]: unknown };
 type ChatMsg =
@@ -60,6 +69,8 @@ export type CoachReply = {
 };
 
 export class CoachUnavailable extends Error {}
+/** Every provider is used up or failed: the message says which and why, in plain words. */
+export class CoachOutOfBudget extends Error {}
 
 const OPENAI_TOOLS = TOOLS.map((t) => ({ type: "function", function: { name: t.name, description: t.description, parameters: t.input_schema } }));
 
@@ -80,17 +91,35 @@ function forProvider(p: Provider, messages: ChatMsg[]): ChatMsg[] {
 
 type Completion = { choices: { message: { content: string | null; tool_calls?: ToolCall[]; [k: string]: unknown }; finish_reason: string }[]; usage?: { prompt_tokens?: number; completion_tokens?: number } };
 
-async function complete(list: Provider[], start: number, messages: ChatMsg[], fallbacks: string[]): Promise<{ body: Completion; index: number }> {
+type Gate = { db: SupabaseClient; day: string; used: Record<string, number>; userId?: string };
+
+async function complete(list: Provider[], start: number, messages: ChatMsg[], fallbacks: string[], gate?: Gate): Promise<{ body: Completion; index: number }> {
   let lastError = "";
+  const skipped: string[] = [];
+  const chars = JSON.stringify(messages).length;
   for (let i = start; i < list.length; i++) {
     const p = list[i];
+    if (gate) {
+      const ok = canUse(p.key, gate.used, limits(), chars);
+      if (!ok.ok) {
+        skipped.push(ok.why!);
+        continue;
+      }
+    }
     try {
       const res = await fetch(p.url, {
         method: "POST",
         headers: { "content-type": "application/json", authorization: `Bearer ${p.apiKey}` },
         body: JSON.stringify({ model: p.model, messages: forProvider(p, messages), tools: OPENAI_TOOLS, tool_choice: "auto", max_tokens: 1500, ...(p.extra ?? {}) }),
       });
-      if (res.ok) return { body: (await res.json()) as Completion, index: i };
+      if (res.ok) {
+        const body = (await res.json()) as Completion;
+        if (gate) {
+          gate.used[p.key] = (gate.used[p.key] ?? 0) + 1;
+          await recordUsage(gate.db, gate.day, p.key, (body.usage?.prompt_tokens ?? estimateTokens(chars)) + (body.usage?.completion_tokens ?? 0), gate.userId).catch(() => undefined);
+        }
+        return { body, index: i };
+      }
       lastError = `${p.label} ${res.status}: ${(await res.text()).slice(0, 300)}`;
       // Bad requests won't get better elsewhere unless it's a limit or an outage; fall over anyway, they share a format.
     } catch (e) {
@@ -98,18 +127,21 @@ async function complete(list: Provider[], start: number, messages: ChatMsg[], fa
     }
     fallbacks.push(lastError);
   }
-  throw new Error(`No coach provider answered. ${fallbacks.slice(-(list.length - start)).join(" | ") || lastError}`);
+  if (skipped.length && !lastError) throw new CoachOutOfBudget(`The free models are used up for today: ${skipped.join("; ")}. The budgets reset tomorrow.`);
+  throw new Error(`No coach provider answered. ${[...skipped, ...fallbacks.slice(-(list.length - start))].join(" | ") || lastError}`);
 }
 
 export async function coachTurn(db: SupabaseClient, today: string, history: Msg[], userText: string, list: Provider[] = providers()): Promise<CoachReply> {
   if (!list.length) throw new CoachUnavailable("No GEMINI_API_KEY or GROQ_API_KEY set in Vercel.");
   const tools = new CoachTools(db, today);
-  const messages: ChatMsg[] = [{ role: "system", content: SYSTEM(today) }, ...history.map((m) => ({ role: m.role, content: m.content }) as ChatMsg), { role: "user", content: userText }];
+  const [context, used] = await Promise.all([coachContext(db, today).catch(() => ""), usageToday(db, today).catch(() => ({}))]);
+  const gate: Gate = { db, day: today, used };
+  const messages: ChatMsg[] = [{ role: "system", content: SYSTEM(today, context) }, ...history.map((m) => ({ role: m.role, content: m.content }) as ChatMsg), { role: "user", content: userText }];
   const usage = { input: 0, output: 0, provider: "", model: "", fallbacks: [] as string[] };
   let current = 0;
   let text = "";
   for (let round = 0; round < MAX_ROUNDS; round++) {
-    const { body, index } = await complete(list, current, messages, usage.fallbacks);
+    const { body, index } = await complete(list, current, messages, usage.fallbacks, gate);
     current = index; // stay on the provider that answered
     usage.provider = list[index].label;
     usage.model = list[index].model;
@@ -129,7 +161,9 @@ export async function coachTurn(db: SupabaseClient, today: string, history: Msg[
       } catch (e) {
         out = { error: e instanceof Error ? e.message : String(e) };
       }
-      messages.push({ role: "tool", tool_call_id: c.id, content: JSON.stringify(out).slice(0, MAX_TOOL_CHARS) });
+      const capped = capResult(typeof out === "string" ? out : JSON.stringify(out), `r${tools.log.length}`);
+      if (capped.rest) tools.keep(`r${tools.log.length}`, capped.rest);
+      messages.push({ role: "tool", tool_call_id: c.id, content: capped.content });
     }
     if (round === MAX_ROUNDS - 1) text ||= "I ran out of steps looking things up. Ask me again, a bit more specifically.";
   }

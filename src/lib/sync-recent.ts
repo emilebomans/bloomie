@@ -5,6 +5,9 @@ import { addDays, todayIso } from "../engine/metrics/dates.ts";
 import { applyMorningRules } from "./data/plan.ts";
 import { writeAthleteState } from "./data/state.ts";
 import { storeWeather } from "./weather.ts";
+import { learnFacts } from "./data/memory.ts";
+import { saveForecasts, scoreForecasts } from "./data/record.ts";
+import { writeDailyNote, writeWeeklyNote } from "./data/notes.ts";
 
 /** The daily job: re-pulls the last few days so late uploads and edits are caught, then runs the morning rules on today's plan. */
 export async function syncRecent(days = 3) {
@@ -30,6 +33,21 @@ export async function syncRecent(days = 3) {
     await writeAthleteState(db, to, userId);
   } catch (e) {
     summary.warnings.push(`Snapshot failed: ${e instanceof Error ? e.message : String(e)}`);
+  }
+  // Sprint 13: what the coach learned, its forecasts and their scores, and the notes on Today.
+  const steps: [string, () => Promise<unknown>][] = [
+    ["Memory", () => learnFacts(db, to, userId)],
+    ["Forecasts", () => saveForecasts(db, to, userId)],
+    ["Forecast scores", () => scoreForecasts(db, to)],
+    ["Weekly note", () => writeWeeklyNote(db, to, userId)],
+    ["Coach note", () => writeDailyNote(db, to, userId)],
+  ];
+  for (const [what, fn] of steps) {
+    try {
+      await fn();
+    } catch (e) {
+      summary.warnings.push(`${what}: ${e instanceof Error ? e.message : String(e)}`);
+    }
   }
   return summary;
 }
