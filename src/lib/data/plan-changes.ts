@@ -2,6 +2,7 @@
 // plan's status) goes through applyPlanChange: it runs the operations, saves
 // a plan_versions row with the rows before and after and a diff, and logs a
 // 'plan.changed' event. Undo is a change like any other.
+import { queueCalendarSync } from "../calendar/queue.ts";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import {
   computeDiff,
@@ -32,6 +33,8 @@ export type ChangeMeta = {
   planId?: number | null;
   /** Only with the admin client (cron). */
   userId?: string;
+  /** Don't re-sync the work-calendar invites (the caller does it itself). */
+  skipCalendar?: boolean;
 };
 
 export type ChangeResult = { versionId: number | null; inserted: Record<PlanTable, number[]>; summary: string };
@@ -107,6 +110,8 @@ export async function applyPlanChange(db: SupabaseClient, ops: PlanOp[], meta: C
     { type: "plan.changed", source: meta.source, entity: "plan_version", entityId: v.id, payload: { summary, reason: meta.reason ?? null, added: diff.added.length, removed: diff.removed.length, changed: diff.changed.length } },
     meta.userId,
   );
+  // Keep the work-calendar invites in step (Sprint 15+: invites by email).
+  if (!meta.skipCalendar) queueCalendarSync(db, meta.userId);
   return { versionId: Number(v.id), inserted, summary };
 }
 

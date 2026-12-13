@@ -65,6 +65,9 @@ export default async function Today({ searchParams }: { searchParams: Promise<{ 
   const ratedRes = recentActs.length ? await supabase.from("workout_logs").select("activity_id").in("activity_id", recentActs.map((a) => a.id)).not("rpe", "is", null) : { data: [] };
   const rated = new Set(((ratedRes.data ?? []) as { activity_id: number }[]).map((r) => Number(r.activity_id)));
   const unrated = recentActs.filter((a) => !rated.has(a.id)).slice(0, 3);
+  // Sessions declined in the work calendar, still on the plan: to reschedule.
+  const declinedRes = await supabase.from("calendar_invites").select("session_id, start_at").eq("status", "active").eq("partstat", "DECLINED").gte("start_at", new Date().toISOString()).order("start_at").limit(5);
+  const declined = ((declinedRes.data ?? []) as { session_id: number | null; start_at: string }[]).filter((d) => d.session_id !== null);
   const [loadHist, weekActs, zones, efforts] = await Promise.all([
     supabase.from("daily_load").select("date, tss, ctl, atl, tsb").gte("date", addDays(today, -40)).lte("date", today).order("date"),
     supabase.from("activities").select("id, duration_s").gte("local_date", weekStart).lte("local_date", today),
@@ -201,6 +204,17 @@ export default async function Today({ searchParams }: { searchParams: Promise<{ 
 
       {q.rated ? <p className="notice" role="status" style={{ marginBottom: 12 }}>RPE saved; the session&apos;s load is updated.</p> : null}
       <RpeTap items={unrated} action={saveRpe} />
+      {declined.length ? (
+        <section className="panel" aria-label="Declined in your calendar" style={{ marginBottom: 16 }}>
+          <h3>Declined in your calendar</h3>
+          <p className="small muted" style={{ marginTop: 0 }}>You declined {declined.length === 1 ? "this session" : "these sessions"} in Outlook. Move or skip {declined.length === 1 ? "it" : "them"}, or ask the coach to fit {declined.length === 1 ? "it" : "them"} in elsewhere.</p>
+          <ul className="small" style={{ margin: 0 }}>
+            {declined.map((d) => (
+              <li key={d.session_id}><Link href={`/plan/session/${d.session_id}`}>{new Date(d.start_at).toLocaleString("en-GB", { timeZone: TIME_ZONE, weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}</Link></li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
 
       {q.blocked ? <p className="notice warn" role="alert" style={{ marginBottom: 12 }}>Not changed: {q.blocked}</p> : null}
       {q.zones ? <p className="notice" role="status" style={{ marginBottom: 12 }}>Zones updated. New sessions and targets use them from today.</p> : null}

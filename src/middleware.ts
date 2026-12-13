@@ -2,7 +2,7 @@
 import { createServerClient, type CookieOptions } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 
-const PUBLIC_PATHS = ["/login", "/auth", "/api/sync", "/api/health", "/api/mcp"]; // these API routes check their own secret or sign-in
+const PUBLIC_PATHS = ["/login", "/auth", "/api/sync", "/api/health", "/api/mcp", "/api/calendar/inbound"]; // these API routes check their own secret or sign-in
 
 export async function middleware(request: NextRequest) {
   let response = NextResponse.next({ request });
