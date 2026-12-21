@@ -118,6 +118,7 @@ function Checklist({ rows, byPlan, today }: { rows: SessionRow[]; byPlan: Map<nu
             </span>
             <span className="todo-acts">
               {w && w.blocks.length && s.session_type !== "race" && open ? <FitLink session={s.id} label=".FIT" /> : null}
+              {open && !["rest", "strength", "core"].includes(s.session_type) && (w?.sport === "running" || w?.sport === "cycling" || !w) ? <Link className="small" href={`/routes?session=${s.id}`}>Route</Link> : null}
               {open && s.session_type !== "rest" ? (
                 <form action={setSessionStatus}>
                   <input type="hidden" name="id" value={s.id} />

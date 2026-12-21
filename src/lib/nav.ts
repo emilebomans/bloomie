@@ -11,7 +11,7 @@ export const TABS: Tab[] = [
   { key: "plan", label: "Plan", href: "/plan", hint: "What do I need to do, and am I on track?" },
   { key: "metrics", label: "Metrics", href: "/metrics", hint: "What do my numbers say?" },
   { key: "nutrition", label: "Nutrition", href: "/nutrition", hint: "What should I eat or order today?" },
-  { key: "routes", label: "Routes", href: "/routes", hint: "Where do I ride or run?", soon: "Coming in Sprint 19" },
+  { key: "routes", label: "Routes", href: "/routes", hint: "Where do I ride or run?" },
   { key: "coach", label: "Coach", href: "/coach", hint: "Explain, change or automate something." },
 ];
 export const SETTINGS: Tab = { key: "settings", label: "Settings", href: "/settings", hint: "Zones, sports, calendar, system." };

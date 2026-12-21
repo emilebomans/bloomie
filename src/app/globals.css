@@ -614,3 +614,8 @@ table.splits td, table.splits th { padding: 4px 10px 4px 0; font-variant-numeric
 button.linkish { background: none; border: 0; padding: 0; color: var(--muted); text-decoration: underline; font: inherit; font-size: 13px; cursor: pointer; }
 .fuel { font-size: 12px; margin-left: 4px; }
 .dish-grid > .panel { margin: 0; }
+
+/* Sprint 19: Routes */
+.route-map { width: 100%; border-radius: var(--r-md); border: 1px solid var(--line); overflow: hidden; background: var(--sunk); }
+.route-card h3 { display: flex; align-items: center; gap: 8px; }
+.swatch { display: inline-block; width: 14px; height: 4px; border-radius: 2px; }
