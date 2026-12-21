@@ -34,20 +34,21 @@ function hms(v: string): number | null {
   return s > 0 ? s : null;
 }
 function done(path = "/plan", hash = "") {
-  revalidatePath("/plan");
+  revalidatePath("/plan", "layout");
   revalidatePath("/calendar");
   revalidatePath("/");
   revalidatePath("/plan/history");
   redirect(`${path}${hash}`);
 }
-const back = (f: FormData) => (str(f, "back", 40) === "calendar" ? "/calendar" : "/");
+const BACK: Record<string, string> = { calendar: "/calendar", todo: "/plan" };
+const back = (f: FormData) => BACK[str(f, "back", 40)] ?? "/";
 
 // ---------- Events ----------
 
 export async function createEvent(f: FormData) {
   const name = str(f, "name", 120);
   const date = str(f, "date", 10);
-  if (!name || !ISO.test(date)) redirect("/plan?error=event#events");
+  if (!name || !ISO.test(date)) redirect("/plan/events?error=event#events");
   const preset = str(f, "distance", 20);
   const tri = preset in RACE_EST ? (preset as keyof typeof RACE_EST) : null;
   const legs = tri ? RACE_EST[tri].legs : null;
@@ -64,7 +65,7 @@ export async function createEvent(f: FormData) {
   });
   if (error) throw new Error(`Could not save the event: ${error.message}`);
   await emitEvent(db, { type: "race.added", source: "you", entity: "race", payload: { name, date, km: km > 0 ? km : null } });
-  done("/plan", "#events");
+  done("/plan/events");
 }
 
 export async function deleteEvent(f: FormData) {
@@ -73,7 +74,7 @@ export async function deleteEvent(f: FormData) {
   const { error } = await db.from("events").delete().eq("id", id);
   if (error) throw new Error(error.message);
   await emitEvent(db, { type: "race.removed", source: "you", entity: "race", entityId: id });
-  done("/plan", "#events");
+  done("/plan/events");
 }
 
 // ---------- Goals ----------
@@ -86,12 +87,12 @@ export async function createGoal(f: FormData) {
   const row: GoalInsert = def
     ? { title: str(f, "title", 120) || def.title, measure_key: key, target: dec(f, "target", -1000, 1000, def.target), direction: def.direction, due_date: ISO.test(str(f, "due", 10)) ? str(f, "due", 10) : null }
     : { title: str(f, "title", 120), measure_key: null, target: null, direction: null, due_date: ISO.test(str(f, "due", 10)) ? str(f, "due", 10) : null };
-  if (!row.title) redirect("/plan?error=goal#goals");
+  if (!row.title) redirect("/plan/progress?error=goal#goals");
   const { error } = await db.from("goals").insert(row);
   if (error) throw new Error(`Could not save the goal: ${error.message}`);
   await emitEvent(db, { type: "goal.added", source: "you", entity: "goal", payload: { ...row } });
   const back = str(f, "back", 40);
-  done(back === "insights" ? "/insights" : "/plan", back === "insights" ? `#${key.replace(".", "-")}` : "#goals");
+  done(back === "insights" ? "/plan/insights" : "/plan", back === "insights" ? `#${key.replace(".", "-")}` : "#goals");
 }
 
 export async function setGoalStatus(f: FormData) {
@@ -102,7 +103,7 @@ export async function setGoalStatus(f: FormData) {
   const { error } = await db.from("goals").update({ status }).eq("id", id);
   if (error) throw new Error(error.message);
   await emitEvent(db, { type: `goal.${status}`, source: "you", entity: "goal", entityId: id });
-  done("/plan", "#goals");
+  done("/plan/progress", "#goals");
 }
 
 // ---------- Plans ----------
@@ -122,7 +123,7 @@ export async function createPlan(f: FormData) {
     const { data } = await db.from("events").select("id, name, date, distance_m").eq("id", eventId).maybeSingle();
     event = (data as Ev | null) ?? null;
   }
-  if (t.needsEvent && (!event || event.date <= addDays(startDate, 21))) redirect("/plan?error=plan_event#new-plan");
+  if (t.needsEvent && (!event || event.date <= addDays(startDate, 21))) redirect("/plan/season?error=plan_event#new-plan");
 
   const settings: PlanSettings = {
     template,
@@ -142,7 +143,7 @@ export async function createPlan(f: FormData) {
   if (settings.maxHours < settings.startHours) settings.maxHours = settings.startHours;
   const z = await planZonesFull(db);
   const plan = generateAny(settings, z);
-  if (!plan.weeks.length) redirect("/plan?error=plan#new-plan");
+  if (!plan.weeks.length) redirect("/plan/season?error=plan#new-plan");
 
   const name = str(f, "name", 120) || (event ? `${t.label}: ${event.name}` : `${t.label}, ${plan.weeks.length} weeks`);
   const { data: inserted, error } = await db
@@ -182,13 +183,13 @@ export async function createPlan(f: FormData) {
   } catch (e) {
     throw new Error(`Could not save the sessions: ${e instanceof Error ? e.message : String(e)}`);
   }
-  done("/plan", "#atp");
+  done("/plan/season");
 }
 
 /** Builds a season from the A races you tick: a build to each, a recovery block after, fitness carried over. Saved as one plan. */
 export async function createSeason(f: FormData) {
   const ids = f.getAll("season_event").map(Number).filter((x) => Number.isInteger(x) && x > 0);
-  if (!ids.length) redirect("/plan?error=season#season");
+  if (!ids.length) redirect("/plan/season?error=season#season");
   const db = await createClient();
   const today = todayIso(TIME_ZONE);
   const { data } = await db.from("events").select("id, name, date, distance_m, kind").in("id", ids).gt("date", today).order("date");
@@ -202,13 +203,13 @@ export async function createSeason(f: FormData) {
     startDate,
     await planZonesFull(db),
   );
-  if (!s.sessions.length) redirect("/plan?error=season#season");
+  if (!s.sessions.length) redirect("/plan/season?error=season#season");
   const first = s.blocks.find((b) => b.race)?.race;
   const name = `Season: ${s.blocks.filter((b) => b.race).map((b) => b.race!.name).join(" → ")}`.slice(0, 120);
   await savePlan(db, { name, template: first?.template ?? "norwegian_base", eventId: first?.eventId ?? null, startDate, settings: { season: { blocks: s.blocks, skipped: s.skipped } }, plan: s });
   await db.from("season_queue").delete().gte("id", 0);
   if (races.length) await db.from("season_queue").insert(races.map((r) => ({ event_id: r.eventId, template: r.template })));
-  done("/plan", "#season");
+  done("/plan/season", "#season");
 }
 
 /** Saves a generated plan as the active plan, replacing the old one's planned sessions from the start date. */
@@ -239,7 +240,7 @@ export async function archivePlan(f: FormData) {
   const { data: gone } = await db.from("plan_sessions").select("id").eq("plan_id", id).gte("date", todayIso(TIME_ZONE)).eq("status", "planned");
   const ids = ((gone ?? []) as { id: number }[]).map((r) => r.id);
   await applyPlanChange(db, [{ op: "update", table: "plans", id, patch: { status: "archived" } }, ...(ids.length ? [{ op: "delete" as const, table: "plan_sessions" as const, ids }] : [])], { source: "you", planId: id });
-  done("/plan");
+  done("/plan/season");
 }
 
 // ---------- Sessions ----------

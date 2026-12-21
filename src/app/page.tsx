@@ -184,16 +184,16 @@ export default async function Today({ searchParams }: { searchParams: Promise<{ 
         <section className={`insight sev${line.severity}`} aria-label="Insight" style={{ marginBottom: 16 }}>
           <div className="today-insight">
             <strong>{SEVERITY[line.severity]}: {line.title}</strong>
-            <Link href={`/insights#${line.key.replace(".", "-")}`} className="small">See why</Link>
+            <Link href={`/plan/insights#${line.key.replace(".", "-")}`} className="small">See why</Link>
           </div>
           <p className="small" style={{ margin: "4px 0 0" }}>{line.action}</p>
         </section>
       ) : null}
       {isSunday || running ? (
         <p className="small" style={{ marginTop: 0 }}>
-          {isSunday ? <Link href="/insights?view=week">Your weekly review is ready</Link> : null}
+          {isSunday ? <Link href="/plan/insights?view=week">Your weekly review is ready</Link> : null}
           {isSunday && running ? " · " : null}
-          {running ? <Link href="/insights?view=experiments">Experiment: {running.title}, day {Math.min(daysBetween(running.start_date, today) + 1, daysBetween(running.start_date, running.end_date) + 1)}</Link> : null}
+          {running ? <Link href="/plan/insights?view=experiments">Experiment: {running.title}, day {Math.min(daysBetween(running.start_date, today) + 1, daysBetween(running.start_date, running.end_date) + 1)}</Link> : null}
         </p>
       ) : null}
 

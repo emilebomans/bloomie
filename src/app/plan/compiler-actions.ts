@@ -24,7 +24,7 @@ const short = (iso: string) => {
   return `${DAYS[d.getUTCDay()]} ${d.getUTCDate()}/${d.getUTCMonth() + 1}`;
 };
 const refresh = () => {
-  for (const p of ["/", "/calendar", "/plan", "/performance"]) revalidatePath(p);
+  for (const p of ["/", "/calendar", "/plan", "/metrics/performance"]) revalidatePath(p);
 };
 
 /** Move one planned session to another day, if the rules allow. Used by Calendar drag and drop. */

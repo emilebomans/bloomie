@@ -15,9 +15,9 @@
     { "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }
   ],
   "shortcuts": [
-    { "name": "Today", "url": "/" },
+    { "name": "Overview", "url": "/" },
     { "name": "Calendar", "url": "/calendar" },
     { "name": "Add a workout", "url": "/calendar/add" },
-    { "name": "Check in", "url": "/checkin" }
+    { "name": "To do", "url": "/plan" }
   ]
 }

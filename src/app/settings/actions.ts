@@ -105,7 +105,7 @@ export async function saveSportProfile(formData: FormData) {
   const r = await rescoreAll(db, me.user.id, todayIso(TIME_ZONE));
   await emitEvent(db, { type: "sport_profile.saved", source: "you", entity: "sport_profile", entityId: `${sport}:${row.valid_from}`, payload: { ...row, rescored: r.changed } });
   revalidatePath("/settings/sports");
-  revalidatePath("/performance");
+  revalidatePath("/metrics/performance");
   redirect(`/settings/sports?saved=${sport}&changed=${r.changed}`);
 }
 
@@ -117,7 +117,7 @@ export async function recalculateLoad() {
   const r = await rescoreAll(db, me.user.id, todayIso(TIME_ZONE));
   await emitEvent(db, { type: "load.recalculated", source: "you", payload: r });
   revalidatePath("/settings/sports");
-  revalidatePath("/performance");
+  revalidatePath("/metrics/performance");
   revalidatePath("/");
   redirect(`/settings/sports?saved=load&changed=${r.changed}&acts=${r.activities}`);
 }

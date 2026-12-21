@@ -94,7 +94,7 @@ export function ActivityView({ a, laps, log, lactate, shoes, bands, stream, save
           {medals.length ? (
             <div className="badges" aria-label="Peak performances in this workout">
               {medals.map((m) => (
-                <Link key={m.category} href="/peaks" className="badge" style={{ textDecoration: "none" }}>
+                <Link key={m.category} href="/metrics/peaks" className="badge" style={{ textDecoration: "none" }}>
                   <span className={`medal m${m.rank}`}>{m.rank}</span>
                   {m.category}, {m.window.toLowerCase()}
                 </Link>

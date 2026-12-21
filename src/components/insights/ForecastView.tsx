@@ -198,7 +198,7 @@ export function ForecastView({ d, today }: { d: Predictions; today: string }) {
             ))}
           </ul>
         ) : (
-          <p style={{ margin: 0 }}>No finished experiments yet. <Link href="/insights?view=experiments">Start one</Link>: results collect here across tests.</p>
+          <p style={{ margin: 0 }}>No finished experiments yet. <Link href="/plan/insights?view=experiments">Start one</Link>: results collect here across tests.</p>
         )}
       </section>
       <p className="small muted">Forecast from {fmtDayShort(today)} to {fmtDayShort(f.to)}{f.to > addDays(today, 42) ? "" : " (6 weeks)"}.</p>

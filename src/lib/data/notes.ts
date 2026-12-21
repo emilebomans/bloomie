@@ -31,11 +31,11 @@ export async function dailyCandidates(db: SupabaseClient, today: string): Promis
   for (const l of (levels.data ?? []) as { date: string; zone: ProgZone; from_level: number; to_level: number; reason: string }[]) {
     if (Number(l.from_level) === Number(l.to_level)) continue;
     const up = Number(l.to_level) > Number(l.from_level);
-    out.push({ key: `level:${l.zone}:${l.date}`, priority: 7, text: `Your ${ZONE_LABEL[l.zone].toLowerCase()} level went ${Number(l.from_level).toFixed(1)} → ${Number(l.to_level).toFixed(1)}: ${l.reason}. ${up ? "The next session in that zone steps up a little." : "The next one is a little easier, to rebuild."}`, link: "/performance" });
+    out.push({ key: `level:${l.zone}:${l.date}`, priority: 7, text: `Your ${ZONE_LABEL[l.zone].toLowerCase()} level went ${Number(l.from_level).toFixed(1)} → ${Number(l.to_level).toFixed(1)}: ${l.reason}. ${up ? "The next session in that zone steps up a little." : "The next one is a little easier, to rebuild."}`, link: "/metrics/performance" });
   }
   for (const f of (facts.data ?? []) as { key: string; text: string }[]) out.push({ key: `fact:${f.key}`, priority: 5, text: `I noticed something: ${f.text}. Should I remember it? Confirm or delete it under Settings → What Bloomie knows.`, link: "/settings/memory" });
   const d = state?.insights.daily;
-  if (d) out.push({ key: `insight:${d.key}`, priority: 3 + d.severity, text: `${d.title}. ${d.action}`, link: "/insights" });
+  if (d) out.push({ key: `insight:${d.key}`, priority: 3 + d.severity, text: `${d.title}. ${d.action}`, link: "/plan/insights" });
   return out;
 }
 

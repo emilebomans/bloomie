@@ -1,4 +1,4 @@
-import { respond } from "@/app/insights/actions.ts";
+import { respond } from "@/app/plan/insights/actions.ts";
 import { addDays, daysBetween } from "@/engine/metrics/dates.ts";
 import { fmtDayShort } from "@/engine/shared/format.ts";
 import { SOURCES, sourceUrl } from "@/engine/insights/sources.ts";
@@ -118,7 +118,7 @@ export function InsightCard({ card, today, compact, goalKeys }: { card: Card; to
       ) : null}
       {!compact && goalDef && goalKeys ? (
         goalKeys.has(card.key) ? (
-          <p className="small muted" style={{ marginTop: 8 }}>Tracked as a goal on the <a href="/plan#goals">Plan page</a>.</p>
+          <p className="small muted" style={{ marginTop: 8 }}>Tracked as a goal on the <a href="/plan/progress#goals">Plan page</a>.</p>
         ) : (
           <form action={createGoal} style={{ marginTop: 8 }}>
             <input type="hidden" name="measure_key" value={card.key} />

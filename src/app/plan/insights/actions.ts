@@ -35,9 +35,9 @@ export async function respond(formData: FormData) {
   });
   if (error) throw new Error(`Could not save: ${error.message}`);
   await emitEvent(db, { type: "insight.answered", source: "you", entity: "insight", entityId: key, payload: { response, constraints, severity: severity >= 1 && severity <= 3 ? severity : null, metric_value: metricValue } });
-  revalidatePath("/insights");
+  revalidatePath("/plan/insights");
   revalidatePath("/");
-  redirect(`/insights?saved=${encodeURIComponent(key)}#${key.replace(".", "-")}`);
+  redirect(`/plan/insights?saved=${encodeURIComponent(key)}#${key.replace(".", "-")}`);
 }
 
 export async function startExperiment(formData: FormData) {
@@ -51,8 +51,8 @@ export async function startExperiment(formData: FormData) {
   const intervention = t?.intervention ?? (String(formData.get("intervention") ?? "").trim().slice(0, 500) || null);
   const metrics: string[] = t?.metrics ?? formData.getAll("metrics").map(String).filter((m) => m in EXPERIMENT_METRICS);
   if (!t) {
-    if (!title) redirect("/insights?view=experiments&error=title");
-    if (!metrics.length) redirect("/insights?view=experiments&error=metrics");
+    if (!title) redirect("/plan/insights?view=experiments&error=title");
+    if (!metrics.length) redirect("/plan/insights?view=experiments&error=metrics");
   }
   if (days !== 14 && t) title = `${title.replace(/for 14 days/, `for ${days} days`)}`;
   const db = await createClient();
@@ -67,8 +67,8 @@ export async function startExperiment(formData: FormData) {
   });
   if (error) throw new Error(`Could not save: ${error.message}`);
   await emitEvent(db, { type: "experiment.started", source: "you", entity: "experiment", payload: { template: t ? t.key : "custom", title, start_date: start, days, metrics } });
-  revalidatePath("/insights");
-  redirect("/insights?view=experiments");
+  revalidatePath("/plan/insights");
+  redirect("/plan/insights?view=experiments");
 }
 
 export async function endExperiment(formData: FormData) {
@@ -82,6 +82,6 @@ export async function endExperiment(formData: FormData) {
     .eq("id", id);
   if (error) throw new Error(`Could not save: ${error.message}`);
   await emitEvent(db, { type: "experiment.ended", source: "you", entity: "experiment", entityId: id, payload: { status } });
-  revalidatePath("/insights");
-  redirect("/insights?view=experiments");
+  revalidatePath("/plan/insights");
+  redirect("/plan/insights?view=experiments");
 }

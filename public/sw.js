@@ -6,7 +6,7 @@
 // assets are immutable, so they're served from the cache once seen.
 // Nothing else is cached: API calls, sign-in and form posts always go to the
 // network.
-const VERSION = "bloomie-v1";
+const VERSION = "bloomie-v2"; // v2: Sprint 16 menu and addresses
 const PAGES = `${VERSION}-pages`;
 const ASSETS = `${VERSION}-assets`;
 const SHELL = ["/offline.html", "/icon-192.png", "/icon.svg", "/manifest.webmanifest"];

@@ -87,7 +87,7 @@ export async function setLoadOverride(formData: FormData) {
   const r = await rescoreActivity(db, me.user.id, id, todayIso(TIME_ZONE));
   await emitEvent(db, { type: "load.override", source: "you", entity: "activity", entityId: id, payload: { method, tss: r?.tss ?? null, used: r?.method ?? null } });
   revalidatePath(`/activity/${id}`);
-  revalidatePath("/performance");
+  revalidatePath("/metrics/performance");
   revalidatePath("/");
   redirect(`/activity/${id}`);
 }
@@ -117,7 +117,7 @@ export async function saveStrengthSets(formData: FormData) {
   await saveSets(db, id, sets);
   await emitEvent(db, { type: "strength.sets", source: "you", entity: "activity", entityId: id, payload: { sets: sets.length } });
   revalidatePath(`/activity/${id}`);
-  revalidatePath("/strength");
+  revalidatePath("/metrics/strength");
   redirect(`/activity/${id}?saved=sets`);
 }
 
@@ -147,8 +147,8 @@ export async function saveRpe(formData: FormData) {
   if (me.user) await rescoreActivity(db, me.user.id, id, todayIso(TIME_ZONE));
   await emitEvent(db, { type: "workout.logged", source: "you", entity: "activity", entityId: id, payload: { rpe } });
   revalidatePath(`/activity/${id}`);
-  revalidatePath("/strength");
+  revalidatePath("/metrics/strength");
   revalidatePath("/");
   const back = String(formData.get("back") ?? "");
-  redirect(back === "strength" ? "/strength" : back === "today" ? "/?rated=1" : `/activity/${id}?saved=1`);
+  redirect(back === "strength" ? "/metrics/strength" : back === "today" ? "/?rated=1" : `/activity/${id}?saved=1`);
 }

@@ -1,7 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import type { ReactNode } from "react";
 import "./globals.css";
-import { Nav } from "@/components/Nav.tsx";
+import { AppShell } from "@/components/shell/AppShell.tsx";
 import { Pwa } from "@/components/Pwa.tsx";
 
 export const metadata: Metadata = {
@@ -22,9 +22,8 @@ export default function RootLayout({ children }: { children: ReactNode }) {
   return (
     <html lang="en">
       <body>
-        <Nav />
         <Pwa />
-        {children}
+        <AppShell>{children}</AppShell>
       </body>
     </html>
   );

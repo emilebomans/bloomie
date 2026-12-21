@@ -40,6 +40,7 @@ export function PerformanceView({
   vo2 = [],
   vVo2 = { mps: null, date: null },
   levels = null,
+  part = "performance",
 }: {
   range: string;
   today: string;
@@ -52,7 +53,10 @@ export function PerformanceView({
   vVo2?: { mps: number | null; date: string | null };
   /** Progression levels panel (Sprint 12). */
   levels?: React.ReactNode;
+  /** Sprint 16: Metrics → Fitness shows the load chart, Metrics → Performance the rest. */
+  part?: "fitness" | "performance";
 }) {
+  const base = part === "fitness" ? "/metrics/fitness" : "/metrics/performance";
   const sq = sport ? `&sport=${sport}` : "";
   const r = RANGES.find((x) => x.key === range) ?? RANGES[2];
   const from = r.days === null ? load[0]?.date ?? today : addDays(today, -r.days + 1);
@@ -78,27 +82,29 @@ export function PerformanceView({
     <main>
       <div className="page-head">
         <div>
-          <h1>Performance</h1>
-          <p className="muted sub">Fitness is your 42-day training load, fatigue the 7-day load, form the gap between them.</p>
+          <h1>{part === "fitness" ? "Fitness" : "Performance"}</h1>
+          <p className="muted sub">{part === "fitness" ? "Fitness is your 42-day training load, fatigue the 7-day load, form the gap between them." : "Thresholds, VO2max, progression levels, lactate and how you respond to training."}</p>
         </div>
       </div>
 
-      {levels}
+      {part === "performance" ? levels : null}
 
       <nav className="filters" aria-label="Date range">
         {RANGES.map((x) => (
-          <Link key={x.key} href={`/performance?range=${x.key}${sq}`} aria-current={x.key === r.key ? "true" : undefined}>{x.label}</Link>
+          <Link key={x.key} href={`${base}?range=${x.key}${sq}`} aria-current={x.key === r.key ? "true" : undefined}>{x.label}</Link>
         ))}
       </nav>
       {sports.length > 1 ? (
         <nav className="filters" aria-label="Sport">
-          <Link href={`/performance?range=${r.key}`} aria-current={!sport ? "true" : undefined}>All sports</Link>
+          <Link href={`${base}?range=${r.key}`} aria-current={!sport ? "true" : undefined}>All sports</Link>
           {sports.map((f) => (
-            <Link key={f} href={`/performance?range=${r.key}&sport=${f}`} aria-current={sport === f ? "true" : undefined}>{FAMILY_LABEL[f]}</Link>
+            <Link key={f} href={`${base}?range=${r.key}&sport=${f}`} aria-current={sport === f ? "true" : undefined}>{FAMILY_LABEL[f]}</Link>
           ))}
         </nav>
       ) : null}
 
+      {part === "fitness" ? (
+        <>
       <div className="tiles" style={{ marginBottom: 16 }}>
         <Tile k="Fitness (CTL)" v={lastRow ? Math.round(Number(lastRow.ctl)) : null} d={ramps[0].change !== null ? `${signed(ramps[0].change)} this week` : ""} />
         <Tile k="Fatigue (ATL)" v={lastRow ? Math.round(Number(lastRow.atl)) : null} d="" />
@@ -127,6 +133,9 @@ export function PerformanceView({
         <StackedBars title="Training load" x={tssX} series={[{ key: "tss", label: "TSS", color: "var(--fitness)", values: tssV }]} height={150} unit="int" />
       </section>
 
+        </>
+      ) : (
+        <>
       <h2>VO2max</h2>
       <section className="panel">
         <p className="small muted" style={{ marginTop: 0 }}>
@@ -205,6 +214,8 @@ export function PerformanceView({
         </div>
       ) : (
         <p className="muted">No lactate readings yet. Add them per lap on a workout page.</p>
+      )}
+        </>
       )}
     </main>
   );

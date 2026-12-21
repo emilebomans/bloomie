@@ -44,7 +44,7 @@ export default async function InsightsPage({ searchParams }: { searchParams: Pro
       </div>
       <nav className="filters" aria-label="Insights view">
         {VIEWS.map((x) => (
-          <Link key={x.key} href={x.key === "now" ? "/insights" : `/insights?view=${x.key}`} aria-current={x.key === view ? "true" : undefined}>{x.label}</Link>
+          <Link key={x.key} href={x.key === "now" ? "/plan/insights" : `/plan/insights?view=${x.key}`} aria-current={x.key === view ? "true" : undefined}>{x.label}</Link>
         ))}
       </nav>
       {saved ? <p className="saved" role="status">Saved.</p> : null}

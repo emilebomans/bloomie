@@ -23,7 +23,7 @@ export function easyDriftNote(runs: { date: string; avgHr: number | null; easy: 
     key: `easy-drift:${today.slice(0, 7)}`,
     priority: 6,
     text: `Your easy runs are drifting above LT1${again ? " again" : ""}: ${over.length} of ${now.length} this week averaged ${avg} bpm against an easy ceiling of ${lt1}. Slow down until HR stays under ${lt1}, even if it means walking hills. If that's a wrist reading, a chest strap would tell.`,
-    link: "/insights",
+    link: "/plan/insights",
   };
 }
 

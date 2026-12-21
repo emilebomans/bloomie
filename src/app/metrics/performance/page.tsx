@@ -36,6 +36,7 @@ export default async function PerformancePage({ searchParams }: { searchParams: 
   const v = speedAtVo2max(((runs.data ?? []) as { local_date: string; best: RunBest["best"] }[]).map((r) => ({ date: r.local_date, best: r.best })), today);
   return (
     <PerformanceView
+      part="performance"
       range={range ?? "365"}
       today={today}
       load={load}

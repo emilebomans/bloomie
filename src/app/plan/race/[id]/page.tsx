@@ -58,7 +58,7 @@ export default async function RaceSheetPage({ params }: { params: Promise<{ id: 
     <main className="narrow race-sheet">
       <div className="page-head">
         <div>
-          <p className="small muted no-print" style={{ marginBottom: 4 }}><Link href="/plan#events">Plan</Link></p>
+          <p className="small muted no-print" style={{ marginBottom: 4 }}><Link href="/plan/events">Plan</Link></p>
           <h1>{e.name}</h1>
           <p className="muted sub">{fmtDayLong(e.date)}{d >= 0 ? ` · ${d === 0 ? "today" : `${d} day${d === 1 ? "" : "s"} to go`}` : ""}</p>
         </div>

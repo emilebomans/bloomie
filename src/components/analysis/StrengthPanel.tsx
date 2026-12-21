@@ -87,7 +87,7 @@ export function StrengthPanel({ activityId, sets, source, history, date, rpe, su
                 </tbody>
               </table>
             </div>
-            <p className="small muted">{source === "watch" ? "Imported from the watch. Fix anything it miscounted below." : null} Progress per lift is on <Link href="/strength">Strength</Link>.</p>
+            <p className="small muted">{source === "watch" ? "Imported from the watch. Fix anything it miscounted below." : null} Progress per lift is on <Link href="/metrics/strength">Strength</Link>.</p>
           </>
         ) : (
           <p className="small muted" style={{ marginTop: 0 }}>The watch logged no usable sets for this session. Add what you did, or copy your last session and adjust.</p>

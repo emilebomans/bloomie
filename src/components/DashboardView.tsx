@@ -42,7 +42,7 @@ export function DashboardView({ range, weeks, bands }: { range: string; weeks: W
       </div>
       <nav className="filters" aria-label="Date range">
         {WEEK_RANGES.map((r) => (
-          <Link key={r.key} href={`/dashboard?weeks=${r.key}`} aria-current={r.key === range ? "true" : undefined}>{r.label}</Link>
+          <Link key={r.key} href={`/metrics/load?weeks=${r.key}`} aria-current={r.key === range ? "true" : undefined}>{r.label}</Link>
         ))}
       </nav>
 
