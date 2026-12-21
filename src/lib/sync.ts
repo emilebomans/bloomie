@@ -10,6 +10,8 @@ import { computeDailyLoad, loadThresholdContext, scoreActivities, storeVo2, writ
 import { emitEvent } from "./data/events.ts";
 import { refreshSummary } from "./summaries.ts";
 import { decayLevels, progressFromActivities, weeklyReplan } from "./data/compiler.ts";
+import { saveDynamics } from "./data/dynamics.ts";
+import type { FitDynamics } from "./garmin/fit.ts";
 import { addDays } from "../engine/metrics/dates.ts";
 
 export type SyncOptions = {
@@ -64,6 +66,7 @@ export async function runSync(o: SyncOptions): Promise<SyncSummary> {
 
     // 2. Original files and laps
     const newIds = new Set<number>();
+    const dynById = new Map<number, FitDynamics>();
     if (o.downloadFiles !== false) {
       for (const a of stored.filter((s) => !s.fit_path)) {
         try {
@@ -75,6 +78,7 @@ export async function runSync(o: SyncOptions): Promise<SyncSummary> {
           const path = `${userId}/${a.garmin_id}.fit`;
           must(await db.storage.from("fit-files").upload(path, fit, { contentType: "application/octet-stream", upsert: true }));
           const parsed = parseFit(fit);
+          dynById.set(a.id, parsed.dyn);
           const laps = parsed.laps.map((l) => ({ ...l, user_id: userId, activity_id: a.id }));
           if (laps.length) must(await db.from("laps").upsert(laps, { onConflict: "activity_id,lap_index" }));
           if (isOutdoorRun(a.sport)) await saveProfile(db, userId, a, parsed.records);
@@ -97,6 +101,10 @@ export async function runSync(o: SyncOptions): Promise<SyncSummary> {
       await writeScores(db, await scoreActivities(db, stored, ctx));
     }
     await attempt(() => storeVo2(db, userId, stored), "VO2max", summary);
+
+    // 3a. Running, cycling and swim dynamics: Garmin's averages for every activity, the file's detail for new files (Sprint 17)
+    const rawByGarmin = new Map(rows.map((r) => [r.garmin_id, r.raw]));
+    await attempt(() => saveDynamics(db, stored.map((a) => ({ id: a.id, raw: rawByGarmin.get(a.garmin_id) ?? null, fit: dynById.get(a.id) ?? null })), userId), "dynamics", summary);
 
     // 3b. Strength sets from new files, then titles and summaries for new activities (Sprint 11)
     const fresh = stored.filter((a) => newIds.has(a.id));

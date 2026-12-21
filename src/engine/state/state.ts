@@ -4,14 +4,14 @@
 // inputs and stores the result in athlete_state.
 
 import { readinessFor, type HealthDay, type Readiness } from "../metrics/readiness.ts";
-import { acwr, readiness2, type Checkin, type Readiness2 } from "../metrics/readiness2.ts";
+import { acwr, readiness2, type Checkin, type Overnight, type Readiness2 } from "../metrics/readiness2.ts";
 import type { BodySpot } from "../plan/adapt.ts";
 import { daysBetween } from "../metrics/dates.ts";
 import type { Evaluation } from "../insights/engine.ts";
 import type { Severity } from "../insights/types.ts";
 
 /** Bump when the shape or the calculation changes: stored snapshots with an older version are rebuilt. */
-export const ENGINE_VERSION = 2;
+export const ENGINE_VERSION = 3; // 3: breathing rate in sleep and Body Battery (Sprint 17)
 
 export type StateSession = { id: number; date: string; title: string; type: string; status: string; seconds: number | null; tss: number | null };
 export type StateInsight = { key: string; title: string; severity: Severity; action: string };
@@ -44,6 +44,8 @@ export type StateInput = {
   nextRace: { name: string; date: string; priority: string } | null;
   zones: AthleteState["zones"];
   threshold: AthleteState["threshold"];
+  /** Sprint 17: breathing rate in sleep and Body Battery charged overnight. */
+  overnight?: Overnight | null;
 };
 
 const r1 = (v: number | null) => (v === null || !Number.isFinite(v) ? null : Math.round(v * 10) / 10);
@@ -61,7 +63,7 @@ export function buildAthleteState(i: StateInput): AthleteState {
     engineVersion: ENGINE_VERSION,
     load: i.load ? { ctl: r1(i.load.ctl) ?? 0, atl: r1(i.load.atl) ?? 0, tsb: r1(i.load.tsb) ?? 0, ramp7: r1(i.load.ramp7) } : null,
     readiness,
-    score: readiness2(readiness, { acwr: i.recentLoad ? acwr(i.recentLoad, i.date) : null, tsb: i.load?.tsb ?? null }, checkin),
+    score: readiness2(readiness, { acwr: i.recentLoad ? acwr(i.recentLoad, i.date) : null, tsb: i.load?.tsb ?? null }, checkin, i.overnight ?? null),
     checkin,
     plan: { today: i.sessions.filter((s) => s.date === i.date), tomorrow: i.sessions.filter((s) => s.date === tomorrow) },
     insights: { daily: i.daily, top },

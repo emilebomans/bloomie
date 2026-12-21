@@ -1,4 +1,5 @@
 // Loads, builds and stores the daily athlete snapshot (athlete_state).
+import { sleepRespDelta } from "../../engine/metrics/health-ext.ts";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { addDays } from "../../engine/metrics/dates.ts";
 import { buildAthleteState, ENGINE_VERSION, isStale, type AthleteState, type StateInput, type StateSession } from "../../engine/state/state.ts";
@@ -23,6 +24,14 @@ export async function loadStateInput(db: SupabaseClient, date: string, userId?: 
     own(db.from("daily_load").select("date, tss").gte("date", addDays(date, -27)).lte("date", date)),
     own(db.from("daily_log").select("sleep_quality, fatigue, soreness, stress, mood, illness, pain, body_map, checked_in_at").eq("date", date)).maybeSingle(),
   ]);
+  // Sprint 17 columns, read apart so the snapshot still works before migration 0016.
+  let overnight: StateInput["overnight"] = null;
+  const night = await own(db.from("daily_health").select("date, resp_sleep, bb_charged").gte("date", addDays(date, -45)).lte("date", date)).order("date");
+  if (!night.error && night.data) {
+    const rows = (night.data as { date: string; resp_sleep: unknown; bb_charged: unknown }[]).map((r) => ({ date: String(r.date), resp_sleep: num(r.resp_sleep), bb_charged: num(r.bb_charged) }));
+    const d = sleepRespDelta(rows, date);
+    overnight = { respDelta: d.delta, respBaseline: d.baseline, bbCharged: rows.find((r) => r.date === date)?.bb_charged ?? null };
+  }
   let evaluation: StateInput["evaluation"] = null;
   let daily: StateInput["daily"] = null;
   try {
@@ -62,6 +71,7 @@ export async function loadStateInput(db: SupabaseClient, date: string, userId?: 
     daily,
     nextRace: (race.data?.[0] as { name: string; date: string; priority: string } | undefined) ?? null,
     zones: z ? { lthr: num(z.lthr), lt1Hr: num(z.lt1_hr), restingHr: num(z.resting_hr), thresholdPaceSPerKm: num(z.threshold_pace_s_per_km) } : null,
+    overnight,
     threshold: t ? { date: String(t.date), quality: String(t.quality), csMps: num(t.cs_mps), lt2Mps: num(t.lt2_mps), lthr: num(t.lthr) } : null,
   };
 }

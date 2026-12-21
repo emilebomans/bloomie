@@ -31,7 +31,12 @@ export type Readiness2 = { score: number; color: "green" | "amber" | "red"; part
 export const GREEN = 70;
 export const AMBER = 45;
 
-export function readiness2(r: Readiness, load: { acwr: number | null; tsb: number | null }, c: Checkin | null): Readiness2 {
+/** Sprint 17: more from the night. Breathing rate in sleep against your 30-night median, and Body Battery charged overnight. */
+export type Overnight = { respDelta: number | null; respBaseline: number | null; bbCharged: number | null };
+export const RESP_RISE = 1.0;
+export const BB_LOW = 30;
+
+export function readiness2(r: Readiness, load: { acwr: number | null; tsb: number | null }, c: Checkin | null, night: Overnight | null = null): Readiness2 {
   const parts: ReadinessPart[] = [];
   const add = (key: string, label: string, detail: string, points: number) => {
     if (points !== 0) parts.push({ key, label, detail, points });
@@ -47,6 +52,12 @@ export function readiness2(r: Readiness, load: { acwr: number | null; tsb: numbe
     const m = Math.round(r.sleepH * 60);
     add("sleep", "Sleep", `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, "0")}`, r.sleepH < 6 ? -15 : -6);
   }
+
+  // Breathing rate in sleep: a rise of 1 breath a minute or more often comes before a cold (Sprint 17)
+  if (night?.respDelta != null && night.respDelta >= RESP_RISE) {
+    add("resp", "Breathing in sleep", `${night.respDelta.toFixed(1)} breaths a minute above your normal of ${night.respBaseline}`, night.respDelta >= 2 ? -15 : -8);
+  }
+  if (night?.bbCharged != null && night.bbCharged < BB_LOW) add("bb", "Body Battery", `charged only ${night.bbCharged} overnight`, -6);
 
   // How you feel
   if (c) {

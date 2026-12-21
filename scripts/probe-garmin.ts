@@ -1,4 +1,8 @@
-// Checks which of Garmin's own physiology estimates the personal API key can read.
+// Checks which of Garmin's own physiology estimates and daily health data the
+// personal API key can read. Sprint 17 added the health endpoints below the
+// line: body composition, skin temperature, pulse ox, respiration, VO2max and
+// fitness age, training readiness and status, endurance score. Bloomie only
+// starts pulling one once this shows OK for it.
 //   npm run probe
 // Prints the HTTP status and a short sample per endpoint. Read-only.
 
@@ -19,6 +23,19 @@ const probes: [string, string][] = [
   ["Lactate threshold, latest", "/biometric-service/biometric/latestLactateThreshold"],
   ["Cycling FTP, history", `/biometric-service/stats/functionalThresholdPower/range/${range}?aggregation=daily&aggregationStrategy=LATEST&sport=CYCLING`],
   ["User settings (max HR, weight)", "/userprofile-service/userprofile/user-settings"],
+  // ---- Sprint 17: daily health beyond the daily summary and sleep ----
+  ["Body composition (weight, body fat)", `/weight-service/weight/dateRange?startDate=${addDays(to, -90)}&endDate=${to}`],
+  ["Skin temperature (overnight change)", `/wellness-service/wellness/daily/skinTemp/${to}`],
+  ["Pulse ox, all day and in sleep", `/wellness-service/wellness/daily/spo2/${to}`],
+  ["Respiration, all day", `/wellness-service/wellness/daily/respiration/${to}`],
+  ["All-day heart rate", `/wellness-service/wellness/dailyHeartRate?date=${to}`],
+  ["VO2max history", `/metrics-service/metrics/maxmet/daily/${addDays(to, -90)}/${to}`],
+  ["Fitness age", `/fitnessage-service/fitnessage/${to}`],
+  ["Training readiness", `/metrics-service/metrics/trainingreadiness/${to}`],
+  ["Training status", `/metrics-service/metrics/trainingstatus/aggregated/${to}`],
+  ["Endurance score", `/metrics-service/metrics/endurancescore?calendarDate=${to}`],
+  ["Hill score", `/metrics-service/metrics/hillscore?calendarDate=${to}`],
+  ["15-minute activity blocks (steps)", `/wellness-service/wellness/dailySummaryChart?date=${to}`],
 ];
 
 for (const [label, path] of probes) {

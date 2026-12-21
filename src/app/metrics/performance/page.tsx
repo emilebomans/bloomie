@@ -1,3 +1,6 @@
+import { formPoints } from "@/lib/data/dynamics.ts";
+import { formByMonth, imbalance } from "@/engine/analysis/dynamics.ts";
+import { RunningForm } from "@/components/RunningForm.tsx";
 import { createClient } from "@/lib/supabase/server.ts";
 import { addDays, todayIso } from "@/engine/metrics/dates.ts";
 import { TIME_ZONE } from "@/lib/env.ts";
@@ -31,7 +34,15 @@ export default async function PerformancePage({ searchParams }: { searchParams: 
     db.from("vo2max_readings").select("date, sport, value").order("date"),
     db.from("activity_profiles").select("local_date, best").gte("local_date", addDays(today, -120)),
   ]);
-  const [lv, lh, tri, resp] = await Promise.all([loadLevels(db, today).catch(() => null), levelHistory(db).catch(() => []), triContext(db, today).catch(() => null), loadResponse(db).catch(() => null)]);
+  const [lv, lh, tri, resp, form, drifts] = await Promise.all([
+    loadLevels(db, today).catch(() => null),
+    levelHistory(db).catch(() => []),
+    triContext(db, today).catch(() => null),
+    loadResponse(db).catch(() => null),
+    formPoints(db, addDays(today, -730)).catch(() => []),
+    db.from("activity_dynamics").select("drift").not("drift", "is", null).order("computed_at", { ascending: false }).limit(10),
+  ]);
+  const driftRows = drifts.error ? [] : ((drifts.data ?? []) as { drift: { fatigue: boolean } }[]);
   const present = FAMILIES.filter((f) => (sports as { sport: string }[]).some((a) => sportFamily(a.sport) === f));
   const v = speedAtVo2max(((runs.data ?? []) as { local_date: string; best: RunBest["best"] }[]).map((r) => ({ date: r.local_date, best: r.best })), today);
   return (
@@ -51,6 +62,7 @@ export default async function PerformancePage({ searchParams }: { searchParams: 
           {lv ? <LevelsPanel levels={lv} history={lh} /> : null}
           {tri && (tri.bricks.length || family === "bike" || family === "run") ? <OffBikePanel bricks={tri.bricks} cost={tri.offBike} /> : null}
           {resp && (!family || family === "run") ? <ResponsePanel r={resp} /> : null}
+          {!family || family === "run" ? <RunningForm months={formByMonth(form)} balance={imbalance(form)} fatigueRuns={{ total: driftRows.length, tiring: driftRows.filter((d) => d.drift?.fatigue).length }} /> : null}
         </>
       }
     />

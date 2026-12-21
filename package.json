@@ -18,7 +18,8 @@
     "thresholds": "node --env-file=.env.local scripts/thresholds.ts",
     "rebuild": "node --env-file=.env.local scripts/rebuild.ts",
     "fixture": "node --env-file=.env.local scripts/fixture.ts",
-    "eval:coach": "node --env-file=.env.local scripts/eval-coach.ts"
+    "eval:coach": "node --env-file=.env.local scripts/eval-coach.ts",
+    "dynamics": "node --env-file=.env.local scripts/dynamics.ts"
   },
   "dependencies": {
     "@fontsource-variable/archivo": "^5.3.1",

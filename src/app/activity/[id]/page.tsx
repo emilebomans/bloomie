@@ -1,5 +1,7 @@
 // One workout: summary, stats, intervals rep by rep, Analyze charts, laps,
 // strength sets and the post-workout log.
+import { dynamicsForPage } from "@/lib/data/dynamics.ts";
+import { FormPanel } from "@/components/analysis/FormPanel.tsx";
 import { notFound } from "next/navigation";
 import { createClient } from "@/lib/supabase/server.ts";
 import { toStream } from "@/lib/stream.ts";
@@ -55,10 +57,11 @@ export default async function ActivityPage({ params, searchParams }: { params: P
 
   const { data: me } = await db.auth.getUser();
   const row = a as unknown as ActRow;
-  const [load, analysis, strength] = await Promise.all([
+  const [load, analysis, strength, dyn] = await Promise.all([
     me.user ? explainLoad(db, me.user.id, a.id).catch(() => null) : null,
     analysisFor(db, row, fit, planned, zones).catch(() => null),
     fam === "strength" ? strengthSetsFor(db, a.id, fit) : null,
+    fam === "strength" ? null : dynamicsForPage(db, a.id, fit).catch(() => null),
   ]);
   const { input, sheet } = await factsFor(db, row, { analysis, sets: strength?.sets ?? null, planned, medals: medals.map((m) => `${m.category}, ${m.window.toLowerCase()}`) });
   const summary = await summaryFor(db, a.id, input, sheet);
@@ -98,7 +101,12 @@ export default async function ActivityPage({ params, searchParams }: { params: P
       loadPanel={load ? <LoadMethodPanel id={a.id} sport={a.sport} e={load} /> : null}
       medals={medals}
       summaryCard={<SummaryCard id={a.id} s={summary} canWrite={providers().length > 0} />}
-      analysis={analysis ? <AnalysisSections x={analysis} isRun={fam === "run"} /> : null}
+      analysis={
+        <>
+          {analysis ? <AnalysisSections x={analysis} isRun={fam === "run"} /> : null}
+          {dyn ? <FormPanel d={dyn} fam={fam} /> : null}
+        </>
+      }
       strength={strengthPanel}
       manual={(a as Activity & { source?: string }).source === "manual" ? <ManualPanel a={a} error={error ?? null} actions={{ update: updateManualWorkout, remove: deleteManualWorkout }} /> : null}
     />

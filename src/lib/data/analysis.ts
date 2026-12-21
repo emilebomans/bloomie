@@ -2,7 +2,7 @@
 // speed, FTP), runs the analysis engine and stores the result; reads and
 // imports strength sets; builds the fact sheet and keeps the summary current.
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { parseFit, type FitRecord, type ParsedLap } from "../garmin/fit.ts";
+import { parseFit, type FitDynamics, type FitRecord, type ParsedLap } from "../garmin/fit.ts";
 import { analyzeActivity, ANALYSIS_VERSION, type ActivityAnalysis } from "../../engine/analysis/analyze.ts";
 import { liftSummaries, normCategory, volumeLoad, type StrengthSet } from "../../engine/analysis/strength.ts";
 import { buildFactSheet, templateSummary, type FactInput, type FactSheet, type Summary } from "../../engine/analysis/facts.ts";
@@ -13,7 +13,7 @@ import { TIME_ZONE } from "../env.ts";
 import { latestZones, type ZoneRow } from "./zones.ts";
 import { loadSessions, planZones, sessionWorkout, type SessionRow } from "./plan.ts";
 
-export type FitData = { records: FitRecord[]; laps: ParsedLap[]; sets: StrengthSet[] };
+export type FitData = { records: FitRecord[]; laps: ParsedLap[]; sets: StrengthSet[]; dyn?: FitDynamics };
 
 export async function loadFit(db: SupabaseClient, fitPath: string | null): Promise<FitData | null> {
   if (!fitPath) return null;
