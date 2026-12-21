@@ -1,0 +1,341 @@
+/* Sprint 20: the Apple look.
+   Loaded after globals.css. The system font (SF Pro on Apple devices), the
+   grouped-list background, rounded cards with soft shadows instead of
+   borders, frosted-glass materials for the sidebar, tab bar and sheets,
+   iOS controls (filled and tinted buttons, filled fields, segmented
+   controls), large titles, and short, calm motion. Chart and sport colours
+   are unchanged: they were validated for colour-blind separation. */
+
+:root {
+  --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", system-ui, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
+  --font-rounded: ui-rounded, "SF Pro Rounded", -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+  --font-brand: "Archivo Variable", var(--font);
+
+  --bg: #f2f2f7;
+  --panel: #ffffff;
+  --panel-2: #f9f9fb;
+  --sunk: #f2f2f7;
+  --ink: #1c1c1e;
+  --muted: #6c6c70;
+  --line: #e3e3e8;
+  --brand: #1c6e55;
+  --brand-ink: #ffffff;
+  --brand-soft: color-mix(in srgb, var(--brand) 11%, transparent);
+  --focus: #0a7aff;
+
+  --fill: rgba(118, 118, 128, 0.12);
+  --fill-2: rgba(118, 118, 128, 0.08);
+  --material: rgba(250, 250, 252, 0.74);
+  --material-edge: rgba(0, 0, 0, 0.08);
+  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.05), 0 0 0 0.5px rgba(0, 0, 0, 0.03);
+  --shadow-pop: 0 12px 32px rgba(0, 0, 0, 0.14), 0 2px 6px rgba(0, 0, 0, 0.06);
+  --shadow-thumb: 0 1px 3px rgba(0, 0, 0, 0.12), 0 0 0 0.5px rgba(0, 0, 0, 0.04);
+
+  --r-sm: 8px;
+  --r-md: 16px;
+  --r-lg: 22px;
+  --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #000000;
+    --panel: #1c1c1e;
+    --panel-2: #232325;
+    --sunk: #2c2c2e;
+    --ink: #f5f5f7;
+    --muted: #98989f;
+    --line: #38383a;
+    --brand: #3ccf9a;
+    --brand-ink: #00140d;
+    --focus: #409cff;
+    --fill: rgba(118, 118, 128, 0.24);
+    --fill-2: rgba(118, 118, 128, 0.16);
+    --material: rgba(28, 28, 30, 0.72);
+    --material-edge: rgba(255, 255, 255, 0.08);
+    --shadow-card: 0 0 0 0.5px rgba(255, 255, 255, 0.06);
+    --shadow-pop: 0 12px 32px rgba(0, 0, 0, 0.6), 0 0 0 0.5px rgba(255, 255, 255, 0.08);
+    --shadow-thumb: 0 1px 3px rgba(0, 0, 0, 0.5);
+  }
+}
+
+/* ---------- Type ---------- */
+body {
+  font-family: var(--font);
+  font-size: 15px;
+  line-height: 1.47;
+  letter-spacing: -0.008em;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
+}
+h1, h2, h3, .num { font-stretch: normal; }
+h1 { font-size: 34px; line-height: 1.12; font-weight: 700; letter-spacing: -0.022em; }
+h2 { font-size: 22px; line-height: 1.25; font-weight: 700; letter-spacing: -0.018em; margin: 36px 0 12px; }
+h3 { font-size: 17px; font-weight: 600; letter-spacing: -0.012em; }
+.small { font-size: 13px; letter-spacing: -0.004em; }
+.page-head { margin-bottom: 22px; align-items: flex-end; }
+.page-head .sub { margin-top: 6px; font-size: 15px; color: var(--muted); }
+.wordmark { font-family: var(--font-brand); font-stretch: 70%; font-weight: 800; color: var(--brand); }
+
+/* Numbers read like Apple Fitness: rounded, tight. */
+.stat .v, .tile .v, .countdown strong, .week-sum .big, .pmc strong {
+  font-family: var(--font-rounded);
+  font-stretch: normal;
+  font-weight: 650;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+}
+.stat .v { font-size: 28px; }
+.stat .v small, .tile .v small { font-family: var(--font); font-weight: 500; letter-spacing: 0; }
+.stat .k, .tile .k { font-size: 13px; font-weight: 500; color: var(--muted); }
+
+/* ---------- Motion ---------- */
+@keyframes bloomie-appear { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+@keyframes bloomie-sheet { from { transform: translateY(24px); opacity: 0; } to { transform: none; opacity: 1; } }
+@keyframes bloomie-fade { from { opacity: 0; } to { opacity: 1; } }
+main { animation: bloomie-appear 0.32s var(--ease) both; }
+a, button, .button, .side-item, .bb-item, .subtabs a, .filters a, .chip-link, .wk, .panel, input, select, textarea {
+  transition: background-color 0.18s var(--ease), color 0.18s var(--ease), box-shadow 0.18s var(--ease), transform 0.12s var(--ease), opacity 0.18s var(--ease);
+}
+
+/* ---------- Shell: glass sidebar ---------- */
+.sidebar {
+  background: var(--material);
+  -webkit-backdrop-filter: saturate(180%) blur(24px);
+  backdrop-filter: saturate(180%) blur(24px);
+  color: var(--ink);
+  border-right: 0.5px solid var(--material-edge);
+  padding: calc(14px + env(safe-area-inset-top)) 12px 14px;
+}
+.side-head { margin-bottom: 16px; }
+.side-toggle { color: var(--muted); opacity: 1; }
+.side-toggle:hover { background: var(--fill); color: var(--ink); }
+.side-item { color: var(--ink); opacity: 1; border-radius: 10px; padding: 8px 10px; font-size: 15px; font-weight: 500; gap: 11px; }
+.side-item svg { color: var(--brand); }
+.side-item:hover { background: var(--fill-2); }
+.side-item[aria-current="page"] { background: var(--brand); color: var(--brand-ink); font-weight: 600; }
+.side-item[aria-current="page"] svg { color: var(--brand-ink); }
+.side-item.soon { opacity: 0.4; }
+.side-item .tag { font-size: 10px; letter-spacing: 0.06em; color: var(--muted); opacity: 1; }
+.side-foot { border-top: 0.5px solid var(--line); }
+.app.collapsed .side-item { padding: 9px 0; }
+
+/* Content sits on the grouped background. */
+.app-main { background: var(--bg); min-height: 100vh; }
+
+/* ---------- Coach button ---------- */
+.coach-fab {
+  background: var(--brand);
+  color: var(--brand-ink);
+  box-shadow: var(--shadow-pop);
+  padding: 12px 18px;
+  font-weight: 600;
+}
+.coach-fab:hover { filter: none; transform: translateY(-1px); }
+.coach-fab:active { transform: scale(0.97); }
+
+/* ---------- Phone: glass tab bar and sheet ---------- */
+@media (max-width: 760px) {
+  h1 { font-size: 30px; }
+  main { padding-left: 16px; padding-right: 16px; }
+  .bottombar {
+    background: var(--material);
+    -webkit-backdrop-filter: saturate(180%) blur(24px);
+    backdrop-filter: saturate(180%) blur(24px);
+    border-top: 0.5px solid var(--material-edge);
+    padding: 6px 6px calc(4px + env(safe-area-inset-bottom));
+  }
+  .bb-item { font-size: 10.5px; font-weight: 500; color: var(--muted); gap: 3px; }
+  .bb-item svg { width: 24px; height: 24px; }
+  .bb-item[aria-current="page"] { color: var(--brand); font-weight: 600; }
+  .sheet-scrim { background: rgba(0, 0, 0, 0.28); animation: bloomie-fade 0.2s var(--ease); }
+  .sheet {
+    background: var(--material);
+    -webkit-backdrop-filter: saturate(180%) blur(30px);
+    backdrop-filter: saturate(180%) blur(30px);
+    border-radius: var(--r-lg) var(--r-lg) 0 0;
+    box-shadow: var(--shadow-pop);
+    padding: 18px 14px;
+    animation: bloomie-sheet 0.28s var(--ease);
+  }
+  .sheet-item { background: var(--panel); border-radius: 14px; box-shadow: var(--shadow-card); font-weight: 500; }
+  .sheet-item svg { color: var(--brand); }
+  .sheet-item.soon svg { color: var(--muted); }
+  .coach-fab { padding: 13px; }
+}
+
+/* ---------- Segmented controls: sub-tabs ---------- */
+.subtabs-wrap { padding-top: 20px; }
+.subtabs {
+  display: inline-flex;
+  max-width: 100%;
+  gap: 2px;
+  padding: 2px;
+  border: 0;
+  border-radius: 10px;
+  background: var(--fill);
+}
+.subtabs a {
+  border: 0;
+  margin: 0;
+  padding: 6px 14px;
+  border-radius: 8px;
+  color: var(--ink);
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1.35;
+}
+.subtabs a:hover { background: var(--fill-2); }
+.subtabs a[aria-current="page"] { background: var(--panel); box-shadow: var(--shadow-thumb); font-weight: 600; }
+@media (prefers-color-scheme: dark) { .subtabs a[aria-current="page"] { background: #636366; } }
+
+/* Filters: pills. */
+.filters { gap: 6px; }
+.filters a { border: 0; background: var(--fill); border-radius: 999px; padding: 6px 13px; font-size: 14px; font-weight: 500; }
+.filters a:hover { background: var(--fill-2); }
+.filters a[aria-current="true"] { background: var(--ink); color: var(--panel); }
+.chip-link { border: 0; background: var(--fill); font-weight: 500; }
+.chip-link.on { background: var(--ink); color: var(--panel); }
+
+/* ---------- Cards ---------- */
+.panel, .tile, .insight, .area, .route-map {
+  border: 0;
+  border-radius: var(--r-md);
+  background: var(--panel);
+  box-shadow: var(--shadow-card);
+}
+.panel { padding: 18px 20px; }
+.panel + .panel { margin-top: 14px; }
+.panel h3 { margin-bottom: 10px; }
+.tile { padding: 14px 16px; }
+details.panel > summary { cursor: pointer; font-weight: 600; list-style: none; display: flex; align-items: center; gap: 8px; }
+details.panel > summary::-webkit-details-marker { display: none; }
+details.panel > summary::before { content: ""; width: 7px; height: 7px; border-right: 2px solid var(--muted); border-bottom: 2px solid var(--muted); transform: rotate(-45deg); transition: transform 0.2s var(--ease); margin-right: 2px; }
+details.panel[open] > summary::before { transform: rotate(45deg); }
+
+/* Insights keep their severity colour as a slim inside edge. */
+.insight { border-left: 0; box-shadow: var(--shadow-card), inset 4px 0 0 var(--line); padding: 16px 18px 18px 22px; }
+.insight.sev3 { box-shadow: var(--shadow-card), inset 4px 0 0 var(--hard); }
+.insight.sev2 { box-shadow: var(--shadow-card), inset 4px 0 0 var(--threshold); }
+.insight.sev1 { box-shadow: var(--shadow-card), inset 4px 0 0 var(--ref); }
+.action { background: var(--fill-2); border-radius: 12px; }
+.sev-tag { border-radius: 6px; padding: 1px 8px; }
+
+/* Notices read like iOS banners. */
+.notice { background: var(--brand-soft); border-radius: 12px; padding: 12px 14px; border: 0; }
+.notice.warn { background: color-mix(in srgb, var(--hard) 11%, transparent); border-left: 0; }
+.saved { color: var(--brand); font-weight: 600; }
+
+/* ---------- Buttons ---------- */
+button, .button {
+  border-radius: 10px;
+  padding: 9px 16px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+button:hover, .button:hover { filter: brightness(1.06); }
+button:active, .button:active { transform: scale(0.97); }
+.button.quiet, button.quiet { background: var(--fill); color: var(--brand); border: 0; }
+.button.quiet:hover, button.quiet:hover { background: var(--fill-2); filter: none; }
+.small-btn, button.small-btn, .button.small-btn { padding: 6px 12px; border-radius: 8px; font-size: 13px; }
+button.linkish { color: var(--brand); text-decoration: none; font-weight: 500; }
+button.linkish:active { transform: none; }
+
+/* ---------- Fields ---------- */
+input, select, textarea {
+  border: 0;
+  background: var(--fill);
+  border-radius: 10px;
+  padding: 10px 12px;
+  font-size: 15px;
+}
+input:focus, select:focus, textarea:focus { outline: none; box-shadow: 0 0 0 3px color-mix(in srgb, var(--focus) 35%, transparent); background: var(--panel); }
+input[type="checkbox"], input[type="radio"] { accent-color: var(--brand); width: auto; }
+label { font-size: 13px; font-weight: 500; color: var(--muted); }
+:focus-visible { outline: 3px solid color-mix(in srgb, var(--focus) 55%, transparent); outline-offset: 2px; border-radius: 10px; }
+
+/* Ratings and chips: segmented pills. */
+.rating span, .chips span { border: 0; background: var(--fill); border-radius: 999px; padding: 6px 12px; font-weight: 500; }
+.rating input:checked + span, .chips input:checked + span, .chips input[type="radio"]:checked + span { background: var(--brand); color: var(--brand-ink); }
+.template { border: 0; background: var(--fill-2); border-radius: 12px; padding: 10px 12px; }
+.template:has(input:checked) { background: var(--brand-soft); box-shadow: inset 0 0 0 1.5px var(--brand); }
+
+/* ---------- Lists and tables ---------- */
+table { font-size: 14px; }
+th { font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); border-bottom: 0.5px solid var(--line); padding-top: 4px; }
+td { border-bottom: 0.5px solid var(--line); padding: 9px 8px; }
+tbody tr:last-child td { border-bottom: 0; }
+tbody tr:hover td { background: var(--fill-2); }
+tr.current td { background: var(--brand-soft); }
+.panel.table-wrap { padding: 6px 12px; }
+.week-list li, .timing li, .todo-item, .places li { border-bottom: 0.5px solid var(--line); }
+.todo-item.today { background: var(--brand-soft); border-radius: 12px; }
+.todo-body > a { color: var(--ink); }
+.todo-item.st-done .todo-mark { color: var(--easy); }
+.tm-time { font-family: var(--font-rounded); }
+
+/* Pills and tags */
+.rate, .pr, .verdict, .badge { border-radius: 999px; font-weight: 600; }
+.verdict { padding: 4px 12px; }
+.prio { font-family: var(--font-rounded); }
+.prio.pA { background: var(--brand); color: var(--brand-ink); }
+.medal { box-shadow: inset 0 -1px 0 rgba(0, 0, 0, 0.12); }
+
+/* ---------- Calendar ---------- */
+.cal { gap: 8px; }
+.day { border-radius: 12px; box-shadow: var(--shadow-card); padding: 8px; }
+.day.out { box-shadow: none; }
+.day.today { box-shadow: var(--shadow-card), inset 0 0 0 2px var(--brand); }
+.day-date strong { font-family: var(--font-rounded); font-weight: 600; }
+.wk { border-radius: 9px; background: var(--fill-2); border-left-width: 3px; }
+.wk:hover { filter: none; background: var(--fill); }
+.week-sum { border-left: 0; }
+@media (max-width: 900px) {
+  .week { border-radius: var(--r-md); box-shadow: var(--shadow-card); }
+  .day { box-shadow: none; border-radius: 0; border-top: 0.5px solid var(--line); }
+  .day.today { box-shadow: inset 3px 0 0 var(--brand); }
+  .week-sum { background: var(--panel-2); border-top: 0.5px solid var(--line); }
+}
+
+/* ---------- Charts ---------- */
+.viz-tip {
+  background: var(--material);
+  -webkit-backdrop-filter: saturate(180%) blur(20px);
+  backdrop-filter: saturate(180%) blur(20px);
+  border: 0;
+  border-radius: 12px;
+  box-shadow: var(--shadow-pop);
+  padding: 8px 11px;
+}
+.viz .grid, .chart .grid { stroke: var(--line); stroke-width: 0.75; }
+.ribbon { border-radius: 999px; }
+
+/* ---------- Pages ---------- */
+.login { margin: 0 auto; padding: 18vh 20px 0; }
+.login h1 { text-align: center; }
+.route-map { overflow: hidden; }
+.dish h3 { font-size: 16px; }
+.list-search input { background: var(--panel); box-shadow: var(--shadow-card); }
+
+/* Calm motion only where it helps; none for people who ask for none. */
+@media (prefers-reduced-motion: reduce) {
+  main, .sheet, .sheet-scrim { animation: none !important; }
+  * { transition: none !important; }
+}
+
+/* Print stays plain. */
+@media print {
+  .panel, .tile, .insight { box-shadow: none; border: 1px solid #ccc; }
+  main { animation: none; }
+}
+
+/* Links: the accent colour, no underline, as in iOS; list and table rows stay text-coloured. */
+main :where(a:not(.button):not(.chip-link)) { color: var(--brand); text-decoration: none; }
+main :where(a:not(.button):not(.chip-link)):hover { text-decoration: underline; text-underline-offset: 2px; }
+main td a:not(.button), main .todo-body > a, main a.wk, main a.day-date, main a.area, main a.day-add { color: var(--ink); }
+main a.day-metrics { color: var(--muted); }
+main a.wk:hover, main a.day-date:hover, main a.day-metrics:hover, main a.area:hover { text-decoration: none; }
+main .filters a, main .subtabs a { color: var(--ink); text-decoration: none !important; }
+main .filters a[aria-current="true"] { color: var(--panel); }
+.subtabs a, .subtabs a:hover { text-decoration: none; }
