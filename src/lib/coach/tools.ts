@@ -1,6 +1,12 @@
 // The coach's tools. Everything except propose_change only reads, through your
 // own signed-in client (row-level security). propose_change saves nothing: it
 // checks the change against the guard and hands it to you to accept.
+import { TIME_ZONE } from "../env.ts";
+import { nutritionDay } from "../data/nutrition-day.ts";
+import { findPlaces, locationsOf } from "../nutrition.ts";
+import { dishByKey } from "../../engine/nutrition/dishes.ts";
+import { rankPlaces } from "../../engine/nutrition/places.ts";
+import { clock } from "../../engine/nutrition/timing.ts";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { addDays, daysBetween } from "../../engine/metrics/dates.ts";
 import { num } from "../../engine/shared/format.ts";
@@ -98,6 +104,11 @@ export const TOOLS = [
       required: ["kind", "reason"],
     },
   },
+  {
+    name: "get_nutrition",
+    description: "Food for a day from the training: day type, carbs/protein/fat/fluid targets in g, the eating schedule around sessions, 2–3 rated lunch and dinner options within budget (good/okay/poor with why), what was logged, saved places and the athlete's locations. With 'near' (a location name such as 'office' or 'home') and 'dish' (an option key), also restaurants nearby within budget. Read-only.",
+    input_schema: { type: "object", properties: { date: { type: "string", description: "YYYY-MM-DD, default today" }, near: { type: "string" }, dish: { type: "string" }, meal: { type: "string", enum: ["lunch", "dinner"] } } },
+  },
 ] as const;
 
 type Status = "pending" | "accepted" | "declined" | "blocked";
@@ -164,9 +175,50 @@ export class CoachTools {
         return this.proposeWeek(input);
       case "remember_fact":
         return this.rememberFact(input);
+      case "get_nutrition":
+        return this.nutrition(input);
       default:
         return { error: `Unknown tool ${name}` };
     }
+  }
+
+  private async nutrition(input: Record<string, unknown>) {
+    const date = /^\d{4}-\d{2}-\d{2}$/.test(String(input.date ?? "")) ? String(input.date) : this.today;
+    const d = await nutritionDay(this.db, date, this.today, TIME_ZONE);
+    const opts = (m: "lunch" | "dinner") => ({
+      budgetEur: m === "lunch" ? d.settings.lunchMax : d.settings.dinnerMax,
+      options: d.meals[m].options.map((r) => ({ key: r.dish.key, dish: r.dish.name, rating: r.rating, why: r.why, carbsG: r.dish.carbs, proteinG: r.dish.protein, fatG: r.dish.fat, priceEur: r.dish.price })),
+      avoidToday: d.meals[m].avoid ? { dish: d.meals[m].avoid!.dish.name, why: d.meals[m].avoid!.why } : null,
+    });
+    const locs = locationsOf(d.settings);
+    let nearby: unknown = undefined;
+    const want = String(input.near ?? "").toLowerCase();
+    const dish = dishByKey(String(input.dish ?? ""));
+    if (want && dish) {
+      const at = locs.find((l) => l.name.toLowerCase().includes(want) || l.key === want);
+      const meal = input.meal === "dinner" ? "dinner" : "lunch";
+      const budget = meal === "lunch" ? d.settings.lunchMax : d.settings.dinnerMax;
+      if (!at) nearby = { error: `No saved location like "${want}". Known: ${locs.map((l) => l.name).join(", ") || "none"}.` };
+      else {
+        const r = await findPlaces(this.db, at, dish.search, this.today);
+        nearby = r.ok ? rankPlaces(r.places, budget).slice(0, 6).map((p) => ({ name: p.name, address: p.address, price: p.priceLevel, withinBudget: p.fit, openNow: p.openNow, delivery: p.delivery, metres: p.distanceM, maps: p.mapsUrl })) : { error: r.message };
+      }
+    }
+    return {
+      date,
+      weightKg: d.weight.kg,
+      weightAssumed: d.weight.assumed,
+      day: { type: d.targets.kind, why: d.targets.why, tomorrow: d.targets.tomorrowKind },
+      targets: { carbsG: d.targets.carbs.g, carbsPerKg: d.targets.carbs.perKg, proteinG: d.targets.protein.g, proteinPerMealG: d.targets.protein.perMeal, fatG: d.targets.fat.g, kcal: d.targets.kcal, garminKcal: d.targets.garminKcal, fluidsL: d.targets.fluidsL },
+      schedule: d.schedule.map((s) => ({ at: clock(s.atMin), what: s.title, detail: s.detail })),
+      lunch: opts("lunch"),
+      dinner: opts("dinner"),
+      logged: d.logs.map((l) => ({ slot: l.slot, choice: l.choice, dish: l.dish_key, place: l.place_name, carbsG: l.carbs_g })),
+      locations: locs.map((l) => l.name),
+      lowEnergy: d.energy,
+      nearby,
+      note: "Targets are starting values from sport-nutrition guidelines; restaurant prices are estimates from Google's price level.",
+    };
   }
 
   private async overview() {

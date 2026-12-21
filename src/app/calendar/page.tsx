@@ -1,4 +1,5 @@
 // Month calendar: workouts, daily metrics and a weekly summary column.
+import { bigDays } from "@/lib/data/nutrition-day.ts";
 import { createClient } from "@/lib/supabase/server.ts";
 import { addDays, todayIso } from "@/engine/metrics/dates.ts";
 import { TIME_ZONE } from "@/lib/env.ts";
@@ -68,6 +69,7 @@ export default async function CalendarPage({ searchParams }: { searchParams: Pro
       byAct={match.byAct}
       blocks={blocks}
       bricks={bricks}
+      fuelDays={await bigDays(db, today, gridEnd).catch(() => new Set<string>())}
       top={
         <>
           {blocked ? <p className="notice warn" role="alert">Not added: {blocked}</p> : null}

@@ -10,7 +10,7 @@ export const TABS: Tab[] = [
   { key: "calendar", label: "Calendar", href: "/calendar", hint: "When?" },
   { key: "plan", label: "Plan", href: "/plan", hint: "What do I need to do, and am I on track?" },
   { key: "metrics", label: "Metrics", href: "/metrics", hint: "What do my numbers say?" },
-  { key: "nutrition", label: "Nutrition", href: "/nutrition", hint: "What should I eat or order today?", soon: "Coming in Sprint 18" },
+  { key: "nutrition", label: "Nutrition", href: "/nutrition", hint: "What should I eat or order today?" },
   { key: "routes", label: "Routes", href: "/routes", hint: "Where do I ride or run?", soon: "Coming in Sprint 19" },
   { key: "coach", label: "Coach", href: "/coach", hint: "Explain, change or automate something." },
 ];

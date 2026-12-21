@@ -1,5 +1,7 @@
 // Today: readiness, fitness/fatigue/form and the latest sessions.
 // The plan card arrives in sprint 3, the charts in sprint 2.
+import { nutritionDay } from "@/lib/data/nutrition-day.ts";
+import { FuelCard } from "@/components/nutrition/FuelCard.tsx";
 import Link from "next/link";
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server.ts";
@@ -112,6 +114,10 @@ export default async function Today({ searchParams }: { searchParams: Promise<{ 
   const line = state.insights.daily;
   const tomorrow = addDays(today, 1);
   const [heatToday, heatTomorrow] = await Promise.all([heatFor(supabase, today, today, TIME_ZONE), heatFor(supabase, tomorrow, today, TIME_ZONE)]);
+  // Sprint 18: today's fuel (never blocks the page).
+  const fuel = await nutritionDay(supabase, today, today, TIME_ZONE).catch(() => null);
+  const nowParts = new Date().toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", hour12: false, timeZone: TIME_ZONE }).split(":");
+  const nowMin = Number(nowParts[0]) * 60 + Number(nowParts[1]);
   const [planned, todayActs, nextEvent, changes] = await Promise.all([
     loadSessions(supabase, today, tomorrow),
     supabase.from("activities").select("id, local_date, sport, duration_s, tss").eq("local_date", today),
@@ -248,6 +254,8 @@ export default async function Today({ searchParams }: { searchParams: Promise<{ 
           </div>
         ) : null}
       </section>
+
+      {fuel ? <FuelCard d={fuel} nowMin={nowMin} /> : null}
 
       <PlanChanges changes={changes} back="/" />
 

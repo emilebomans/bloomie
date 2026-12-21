@@ -593,3 +593,24 @@ table.splits td, table.splits th { padding: 4px 10px 4px 0; font-variant-numeric
 .pr-badges { display: inline-flex; flex-wrap: wrap; gap: 4px; margin-left: 8px; }
 .pr { font-size: 12px; padding: 1px 6px; border-radius: 999px; background: var(--sunk); white-space: nowrap; }
 .pager { display: flex; justify-content: space-between; align-items: center; margin-top: 16px; }
+
+/* Sprint 18: Nutrition */
+.timing { list-style: none; margin: 0; padding: 0; }
+.timing li { display: grid; grid-template-columns: 56px minmax(0, 1fr); gap: 10px; padding: 7px 0; border-bottom: 1px solid var(--line); }
+.timing li:last-child { border-bottom: 0; }
+.tm-time { font-variant-numeric: tabular-nums; font-weight: 650; }
+.timing li.tm-during .tm-time, .timing li.tm-pre .tm-time, .timing li.tm-after .tm-time { color: var(--run); }
+.dish-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; }
+.dish h3 { font-size: 16px; }
+.rate { display: inline-block; font-size: 12px; font-weight: 650; padding: 2px 8px; border-radius: 999px; white-space: nowrap; }
+.rate.r-good { background: color-mix(in srgb, var(--easy) 22%, transparent); }
+.rate.r-okay { background: color-mix(in srgb, var(--threshold) 22%, transparent); }
+.rate.r-poor { background: color-mix(in srgb, var(--hard) 20%, transparent); }
+.chip-link { display: inline-block; padding: 4px 12px; border: 1px solid var(--line); border-radius: 999px; font-size: 14px; text-decoration: none; }
+.chip-link.on { background: var(--brand); color: var(--brand-ink); border-color: var(--brand); }
+.places { list-style: none; margin: 0; padding: 0; }
+.places li { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+.places form { display: inline; }
+button.linkish { background: none; border: 0; padding: 0; color: var(--muted); text-decoration: underline; font: inherit; font-size: 13px; cursor: pointer; }
+.fuel { font-size: 12px; margin-left: 4px; }
+.dish-grid > .panel { margin: 0; }

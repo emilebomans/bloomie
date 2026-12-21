@@ -117,7 +117,7 @@ test("the coach loop runs tools and returns the final text (API stubbed)", async
       assert.deepEqual(msgs[2].extra_content, { google: { thought_signature: "sig" } }, "Gemini gets its thought signature back");
       assert.equal(msgs[3].role, "tool");
       assert.match(msgs[3].content as string, /thr_5x6/);
-      assert.equal((bodies[0].tools as unknown[]).length, 11);
+      assert.equal((bodies[0].tools as unknown[]).length, 12); // 12 with get_nutrition (Sprint 18)
     },
   );
 });

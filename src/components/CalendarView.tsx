@@ -44,11 +44,13 @@ export type CalendarData = {
   blocks?: { start: string; end: string; kind: string }[];
   /** Completed bricks: run activity id → bike activity id (Sprint 14). */
   bricks?: Map<number, number>;
+  /** Long or hard days ahead, for the fuel badge (Sprint 18). */
+  fuelDays?: Set<string>;
 };
 
 const SHOWN: Compliance[] = ["done", "partial", "off", "missed"];
 
-export function CalendarView({ monthStart, today, activities, laps, health, load, bands, sessions = [], byPlan = new Map(), byAct = new Map(), top, blocks = [], bricks = new Map() }: CalendarData) {
+export function CalendarView({ monthStart, today, activities, laps, health, load, bands, sessions = [], byPlan = new Map(), byAct = new Map(), top, blocks = [], bricks = new Map(), fuelDays = new Set() }: CalendarData) {
   const nextMonth = addDays(monthStart, 32).slice(0, 7);
   const prevMonth = addDays(monthStart, -1).slice(0, 7);
   const monthEnd = addDays(`${nextMonth}-01`, -1);
@@ -114,6 +116,7 @@ export function CalendarView({ monthStart, today, activities, laps, health, load
                         <strong>{Number(d.slice(8))}</strong>
                         <span className="mobile-only">{WEEKDAYS[days.indexOf(d)]}</span>
                       </Link>
+                      {fuelDays.has(d) && d >= today ? <Link href={`/nutrition?date=${d}`} className="fuel" title="Long or hard day: fuel up" aria-label={`Fuel for ${d}`}>⛽</Link> : null}
                       <Link href={`/calendar/add?date=${d}`} className="day-add" aria-label={`Add a workout on ${d}`} title="Add a workout">+</Link>
                     </div>
                     <div className="day-body">
