@@ -1,6 +1,8 @@
 // The coach's tools. Everything except propose_change only reads, through your
 // own signed-in client (row-level security). propose_change saves nothing: it
 // checks the change against the guard and hands it to you to accept.
+import { loadEasyAudit } from "../data/easy-audit.ts";
+import { paceStr, VERDICT_LABEL } from "../../engine/analysis/easy-audit.ts";
 import { TIME_ZONE } from "../env.ts";
 import { nutritionDay } from "../data/nutrition-day.ts";
 import { findPlaces, locationsOf } from "../nutrition.ts";
@@ -105,6 +107,11 @@ export const TOOLS = [
     },
   },
   {
+    name: "get_easy_run_audit",
+    description: "Whether the athlete's steady runs of the last 90 days were really easy: heart rate against the easy ceiling, pace against present fitness, and whether the heart-rate reading can be trusted (wrist or strap, stuck on cadence). Verdict, advice and each run. Read-only.",
+    input_schema: { type: "object", properties: {} },
+  },
+  {
     name: "get_nutrition",
     description: "Food for a day from the training: day type, carbs/protein/fat/fluid targets in g, the eating schedule around sessions, 2–3 rated lunch and dinner options within budget (good/okay/poor with why), what was logged, saved places and the athlete's locations. With 'near' (a location name such as 'office' or 'home') and 'dish' (an option key), also restaurants nearby within budget. Read-only.",
     input_schema: { type: "object", properties: { date: { type: "string", description: "YYYY-MM-DD, default today" }, near: { type: "string" }, dish: { type: "string" }, meal: { type: "string", enum: ["lunch", "dinner"] } } },
@@ -175,6 +182,10 @@ export class CoachTools {
         return this.proposeWeek(input);
       case "remember_fact":
         return this.rememberFact(input);
+      case "get_easy_run_audit": {
+        const { runs, ...a } = await loadEasyAudit(this.db, this.today);
+        return { ...a, runs: runs.slice(0, 15).map((r) => ({ date: r.date, minutes: Math.round(r.minutes), avg_hr: r.hr, pace: r.speedMps ? paceStr(1000 / r.speedMps) : null, sensor: r.sensor, verdict: VERDICT_LABEL[r.verdict] })) };
+      }
       case "get_nutrition":
         return this.nutrition(input);
       default:

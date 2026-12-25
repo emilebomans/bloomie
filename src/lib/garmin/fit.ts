@@ -4,6 +4,7 @@
 import { unzipSync } from "fflate";
 import { Decoder, Stream } from "@garmin/fitsdk";
 import { categoryLabel, normCategory, type StrengthSet } from "../../engine/analysis/strength.ts";
+import { sensorFrom, type HrSensor } from "../../engine/analysis/hr-check.ts";
 import { rightShare, type DynLap, type DynRecord } from "../../engine/analysis/dynamics.ts";
 
 export type ParsedLap = {
@@ -46,7 +47,7 @@ export function parseLaps(fitBytes: Uint8Array): ParsedLap[] {
   return lapsFrom(decode(fitBytes));
 }
 
-export type FitDynamics = { records: DynRecord[]; laps: DynLap[]; swim: { lengths: number; strokesPerLen: number | null } | null };
+export type FitDynamics = { records: DynRecord[]; laps: DynLap[]; swim: { lengths: number; strokesPerLen: number | null } | null; hrSensor: HrSensor };
 
 /** Laps, second-by-second records, strength sets and dynamics (Sprint 17) from one decode. */
 export function parseFit(fitBytes: Uint8Array): { laps: ParsedLap[]; records: FitRecord[]; sets: StrengthSet[]; dyn: FitDynamics } {
@@ -101,7 +102,7 @@ export function dynamicsFrom(messages: Record<string, Record<string, unknown>[]>
   const lengths = (messages.lengthMesgs ?? []).filter((x) => x.lengthType === "active");
   const strokes = lengths.map((x) => num(x.totalStrokes)).filter((x): x is number => x !== null);
   const swim = lengths.length ? { lengths: lengths.length, strokesPerLen: strokes.length ? strokes.reduce((a, b) => a + b, 0) / strokes.length : null } : null;
-  return { records, laps, swim };
+  return { records, laps, swim, hrSensor: sensorFrom(messages.deviceInfoMesgs ?? []) };
 }
 
 /** Strength sets as the watch logged them (set messages), named from the file's exercise titles where present. */

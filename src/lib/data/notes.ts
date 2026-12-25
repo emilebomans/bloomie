@@ -1,5 +1,6 @@
 // The coach speaks first: one note a day on Today when something is new, and a
-// weekly note on Sundays. Written from templates by the scheduled jobs.
+// weekly note on Sundays. The daily one is a short brief written by a model from the
+// day's facts (Sprint 23), or the rules' own sentence when no model answers.
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { addDays } from "../../engine/metrics/dates.ts";
 import { mondayOf } from "../../engine/shared/format.ts";
@@ -8,6 +9,7 @@ import { easyDriftNote, pickNote, weeklyNote, type NoteCandidate } from "../../e
 import { ZONE_LABEL, type ProgZone } from "../../engine/plan/levels.ts";
 import { hrBands, latestZones } from "./zones.ts";
 import { getAthleteState } from "./state.ts";
+import { writeBrief } from "./brief.ts";
 
 const own = (userId?: string) => (userId ? { user_id: userId } : {});
 export type Note = { id: number; date: string; kind: "daily" | "weekly"; key: string; text: string; link: string | null; dismissed: boolean };
@@ -45,8 +47,10 @@ export async function writeDailyNote(db: SupabaseClient, today: string, userId?:
   if (have || readErr) return null;
   const [cands, recent] = await Promise.all([dailyCandidates(db, today), db.from("coach_notes").select("key").gte("date", addDays(today, -7))]);
   const pick = pickNote(cands, new Set(((recent.data ?? []) as { key: string }[]).map((r) => r.key)));
-  if (!pick) return null;
-  const { data, error } = await db.from("coach_notes").upsert({ ...own(userId), date: today, kind: "daily", key: pick.key, text: pick.text, link: pick.link ?? null, dismissed: false }, { onConflict: "user_id,date,kind" }).select("id, date, kind, key, text, link, dismissed").single();
+  // Claude's brief says it all in one note; without a model, the rules' own note stays.
+  const brief = await writeBrief(db, today, pick?.text ?? null, userId).catch((e) => (console.error(`brief: ${e instanceof Error ? e.message : String(e)}`), null));
+  if (!pick && !brief) return null;
+  const { data, error } = await db.from("coach_notes").upsert({ ...own(userId), date: today, kind: "daily", key: pick?.key ?? `brief:${today}`, text: brief ?? pick!.text, link: pick?.link ?? null, dismissed: false }, { onConflict: "user_id,date,kind" }).select("id, date, kind, key, text, link, dismissed").single();
   if (error) throw new Error(`Coach note: ${error.message}`);
   return data as Note;
 }

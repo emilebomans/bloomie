@@ -36,6 +36,8 @@ import { notesForToday } from "@/lib/data/notes.ts";
 import { loadFacts } from "@/lib/data/memory.ts";
 import { CoachNotes } from "@/components/CoachNote.tsx";
 import { RpeTap, type Unrated } from "@/components/RpeTap.tsx";
+import { DebriefCard } from "@/components/DebriefCard.tsx";
+import { loadDebrief } from "@/lib/data/debrief.ts";
 import { saveRpe } from "@/app/activity/[id]/actions.ts";
 
 export const dynamic = "force-dynamic";
@@ -67,6 +69,8 @@ export default async function Today({ searchParams }: { searchParams: Promise<{ 
   const ratedRes = recentActs.length ? await supabase.from("workout_logs").select("activity_id").in("activity_id", recentActs.map((a) => a.id)).not("rpe", "is", null) : { data: [] };
   const rated = new Set(((ratedRes.data ?? []) as { activity_id: number }[]).map((r) => Number(r.activity_id)));
   const unrated = recentActs.filter((a) => !rated.has(a.id)).slice(0, 3);
+  // The newest unrated one gets the full debrief; the others keep the one-tap row.
+  const debrief = unrated[0] ? await loadDebrief(supabase, unrated[0].id).catch(() => null) : null;
   const [loadHist, weekActs, zones, efforts] = await Promise.all([
     supabase.from("daily_load").select("date, tss, ctl, atl, tsb").gte("date", addDays(today, -40)).lte("date", today).order("date"),
     supabase.from("activities").select("id, duration_s").gte("local_date", weekStart).lte("local_date", today),
@@ -203,14 +207,15 @@ export default async function Today({ searchParams }: { searchParams: Promise<{ 
       {q.checkin ? <p className="notice" role="status" style={{ marginBottom: 12 }}>Checked in.{q.changed ? ` ${q.changed} session${q.changed === "1" ? "" : "s"} eased; see the plan below, and Undo if you disagree.` : ""}</p> : null}
       {q.adapted !== undefined ? <p className="notice" role="status" style={{ marginBottom: 12 }}>{q.adapted === "0" ? "Nothing in the plan needed changing." : `${q.adapted} session${q.adapted === "1" ? "" : "s"} eased. Each shows why on its day; Undo is under Recent plan changes.`}</p> : null}
 
+      <CoachNotes notes={notes} remember={remember} />
       <ReadinessCard state={state} today={today} />
 
-      {q.rated ? <p className="notice" role="status" style={{ marginBottom: 12 }}>RPE saved; the session&apos;s load is updated.</p> : null}
-      <RpeTap items={unrated} action={saveRpe} />
+      {q.rated ? <p className="notice" role="status" style={{ marginBottom: 12 }}>Saved; the session&apos;s load is updated.{q.changed ? ` ${q.changed} session${q.changed === "1" ? "" : "s"} eased; Undo is under Recent plan changes.` : ""}</p> : null}
+      {debrief ? <DebriefCard d={debrief} /> : null}
+      <RpeTap items={debrief ? unrated.slice(1) : unrated} action={saveRpe} />
 
       {q.blocked ? <p className="notice warn" role="alert" style={{ marginBottom: 12 }}>Not changed: {q.blocked}</p> : null}
       {q.zones ? <p className="notice" role="status" style={{ marginBottom: 12 }}>Zones updated. New sessions and targets use them from today.</p> : null}
-      <CoachNotes notes={notes} remember={remember} />
       {showSuggestion && zones ? <ZoneCard s={showSuggestion} current={{ lthr: zones.lthr }} /> : null}
       {replan ? <ReplanCard r={replan} /> : null}
 

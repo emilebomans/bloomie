@@ -4,9 +4,8 @@
 // rejected answer is kept for tuning. One short call per activity.
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { providers, type Provider } from "./coach/run.ts";
-import { claudeBlocked, count, openGate, type Gate } from "./coach/budget.ts";
-import { callClaude, ClaudeError } from "./ai/claude.ts";
-import type { ChatMsg } from "../engine/coach/claude.ts";
+import { openGate, type Gate } from "./coach/budget.ts";
+import { askJson } from "./ai/ask.ts";
 import { todayIso } from "../engine/metrics/dates.ts";
 import { TIME_ZONE } from "./env.ts";
 import { pageAll } from "./thresholds.ts";
@@ -27,72 +26,17 @@ Answer with JSON only: {"title": "...", "summary": "...", "note": "..."}`;
 export type Written = { ok: true; summary: Summary; model: string } | { ok: false; reason: string; rejected?: unknown };
 
 export async function writeWithModel(sheet: FactSheet, list: Provider[] = providers(process.env, "fast"), gate?: Gate): Promise<Written> {
-  if (!list.length) return { ok: false, reason: "No model key set" };
-  let last = "";
-  const messages: ChatMsg[] = [
-    { role: "system", content: PROMPT },
-    { role: "user", content: `Facts:\n${sheet.text}` },
-  ];
-  for (const p of list) {
-    try {
-      let raw: string;
-      if (p.key === "claude") {
-        // Paid, so only where the spending can be counted.
-        const why = gate ? claudeBlocked(gate) : "Claude skipped: nothing to count its cost against";
-        if (why) {
-          last = why;
-          continue;
-        }
-        const { body, cost } = await callClaude({ apiKey: p.apiKey, model: p.model, messages, effort: "low", timeoutMs: 30_000 });
-        await count(gate!, "claude", (body.usage?.prompt_tokens ?? 0) + (body.usage?.completion_tokens ?? 0), cost);
-        raw = body.choices[0].message.content ?? "";
-      } else {
-        const res = await fetch(p.url, {
-          method: "POST",
-          headers: { "content-type": "application/json", authorization: `Bearer ${p.apiKey}` },
-          body: JSON.stringify({
-            model: p.model,
-            messages,
-            max_tokens: 400,
-            response_format: { type: "json_object" },
-            ...(p.extra ?? {}),
-          }),
-          signal: AbortSignal.timeout(20000),
-        });
-        if (!res.ok) {
-          last = `${p.label} ${res.status}`;
-          continue;
-        }
-        const body = (await res.json()) as { choices?: { message?: { content?: string | null } }[] };
-        raw = body.choices?.[0]?.message?.content ?? "";
-      }
-      const parsed = parseJson(raw);
-      if (!parsed) {
-        last = `${p.label}: answer wasn't JSON`;
-        continue;
-      }
-      const bad = inventedNumbers(`${parsed.title} ${parsed.summary} ${parsed.note}`, sheet.text);
-      if (bad.length) return { ok: false, reason: `${p.label} used numbers not in the facts: ${bad.join(", ")}`, rejected: parsed };
-      return { ok: true, summary: parsed, model: p.model };
-    } catch (e) {
-      if (gate && e instanceof ClaudeError && e.cost) await count(gate, "claude", 0, e.cost);
-      last = `${p.label}: ${e instanceof Error ? e.message : String(e)}`;
-    }
-  }
-  return { ok: false, reason: last || "No model answered" };
+  const r = await askJson({ system: PROMPT, user: `Facts:\n${sheet.text}`, list, gate, read: readSummary });
+  if (!r.ok) return r;
+  const bad = inventedNumbers(`${r.value.title} ${r.value.summary} ${r.value.note}`, sheet.text);
+  if (bad.length) return { ok: false, reason: `${r.label} used numbers not in the facts: ${bad.join(", ")}`, rejected: r.value };
+  return { ok: true, summary: r.value, model: r.model };
 }
 
-function parseJson(raw: string): Summary | null {
-  const m = /\{[\s\S]*\}/.exec(raw);
-  if (!m) return null;
-  try {
-    const j = JSON.parse(m[0]) as Record<string, unknown>;
-    const s = (v: unknown, max: number) => (typeof v === "string" ? v.trim().slice(0, max) : "");
-    const out = { title: s(j.title, 80), summary: s(j.summary, 400), note: s(j.note, 200) };
-    return out.title && out.summary ? out : null;
-  } catch {
-    return null;
-  }
+function readSummary(j: Record<string, unknown>): Summary | null {
+  const s = (v: unknown, max: number) => (typeof v === "string" ? v.trim().slice(0, max) : "");
+  const out = { title: s(j.title, 80), summary: s(j.summary, 400), note: s(j.note, 200) };
+  return out.title && out.summary ? out : null;
 }
 
 /** Writes (or rewrites) one activity's summary with a model, if its facts changed since the last model summary. */
