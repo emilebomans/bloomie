@@ -9,9 +9,10 @@ import { addDays, todayIso } from "@/engine/metrics/dates.ts";
 import { TIME_ZONE } from "@/lib/env.ts";
 import { emitEvent } from "@/lib/data/events.ts";
 import { applyPlanChange } from "@/lib/data/plan-changes.ts";
-import { applyMorningRules, editsToOps, loadSessions, planZones, toPlanDays } from "@/lib/data/plan.ts";
+import { editsToOps, loadSessions, planZones, toPlanDays } from "@/lib/data/plan.ts";
+import { easeForSpots } from "@/lib/data/sore.ts";
 import { latestZones } from "@/lib/data/zones.ts";
-import { BODY_PARTS, NOT_FEELING_LABEL, notFeeling, partLabel, soreSpot, type BodyPart, type BodySpot, type NotFeeling } from "@/engine/plan/adapt.ts";
+import { BODY_PARTS, NOT_FEELING_LABEL, notFeeling, partLabel, type BodyPart, type BodySpot, type NotFeeling } from "@/engine/plan/adapt.ts";
 
 const scale = (v: FormDataEntryValue | null) => {
   const n = Number(v);
@@ -48,22 +49,7 @@ export async function saveCheckin(f: FormData) {
   if (error) throw new Error(`Could not save the check-in: ${error.message}`);
   await emitEvent(db, { type: "checkin.saved", source: "you", entity: "daily_log", entityId: today, payload: { ...row, body_map: spots } });
 
-  // A sore spot changes the next days; the morning rules then look at today again.
-  let changed = 0;
-  const rows = await loadSessions(db, today, addDays(today, 2));
-  const z = planZones(await latestZones(db));
-  const edits = soreSpot(spots, today, toPlanDays(rows), z);
-  if (edits.length) {
-    const worst = spots.filter((s) => s.severity >= 3).sort((a, b) => b.severity - a.severity)[0];
-    const r = await applyPlanChange(db, editsToOps(edits, rows, z, today), { source: "you", summary: `Check-in: sore ${partLabel(worst)} (${worst.severity}/5), ${edits.length} session${edits.length === 1 ? "" : "s"} eased`, reason: edits[0].reason });
-    changed += r.versionId ? edits.length : 0;
-  }
-  try {
-    const m = await applyMorningRules(db, today, undefined, { force: true });
-    changed += m.changed;
-  } catch {
-    // The check-in is saved; the rules run again on the next visit.
-  }
+  const changed = await easeForSpots(db, spots, today, "Check-in");
   revalidatePath("/");
   revalidatePath("/calendar");
   redirect(`/?checkin=1${changed ? `&changed=${changed}` : ""}`);

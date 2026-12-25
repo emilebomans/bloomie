@@ -28,6 +28,8 @@ const TOOL_LABEL: Record<string, string> = {
   get_insights: "Insights",
   get_predictions: "forecasts",
   get_library: "the workout library",
+  get_easy_run_audit: "the easy-run audit",
+  get_nutrition: "nutrition",
   propose_change: "the safety rules",
 };
 

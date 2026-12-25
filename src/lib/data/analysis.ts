@@ -3,6 +3,7 @@
 // imports strength sets; builds the fact sheet and keeps the summary current.
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { parseFit, type FitDynamics, type FitRecord, type ParsedLap } from "../garmin/fit.ts";
+import { hrCheck } from "../../engine/analysis/hr-check.ts";
 import { analyzeActivity, ANALYSIS_VERSION, type ActivityAnalysis } from "../../engine/analysis/analyze.ts";
 import { liftSummaries, normCategory, volumeLoad, type StrengthSet } from "../../engine/analysis/strength.ts";
 import { buildFactSheet, templateSummary, type FactInput, type FactSheet, type Summary } from "../../engine/analysis/facts.ts";
@@ -88,6 +89,7 @@ export async function analysisFor(db: SupabaseClient, a: ActRow, fit: FitData | 
     zones: z,
     cs,
     ftpW: ftp,
+    hrCheck: fam === "run" && fit?.dyn ? hrCheck(fit.dyn.records, fit.dyn.hrSensor, z.lt1) : null,
   });
   // Stored for the fact sheet and later sprints; a failed write doesn't break the page.
   await db.from("activity_analysis").upsert({ ...(userId ? { user_id: userId } : {}), activity_id: a.id, version: ANALYSIS_VERSION, plan_session_id: planned?.s.id ?? null, result, computed_at: new Date().toISOString() }, { onConflict: "activity_id" });
