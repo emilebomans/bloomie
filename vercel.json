@@ -1,6 +1,9 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
-  "crons": [
-    { "path": "/api/sync", "schedule": "30 5 * * *" }
-  ]
+  "schedules": {
+    "sync-morning": { "schedule": "0,30 6-10 * * *", "timezone": "Europe/Brussels", "path": "/api/sync", "requestMethod": "GET" },
+    "sync-day": { "schedule": "0 11-22 * * *", "timezone": "Europe/Brussels", "path": "/api/sync", "requestMethod": "GET" },
+    "nightly": { "schedule": "15 3 * * *", "timezone": "Europe/Brussels", "path": "/api/sync/nightly", "requestMethod": "GET" },
+    "weekly": { "schedule": "30 19,21 * * 0", "timezone": "Europe/Brussels", "path": "/api/sync/weekly", "requestMethod": "GET" }
+  }
 }

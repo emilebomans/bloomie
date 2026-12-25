@@ -1,5 +1,5 @@
 // Pulls Garmin data into Supabase and recomputes load.
-// Used by the daily cron (/api/sync), the "Sync now" button and scripts/backfill.ts.
+// Used by the scheduled jobs (sync-recent.ts), the "Sync now" button and scripts/backfill.ts.
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { createGarminClient, getAccessToken, type GarminClient } from "./garmin/client.ts";
@@ -9,7 +9,7 @@ import { computeEstimates, isOutdoorRun, saveProfile } from "./thresholds.ts";
 import { computeDailyLoad, loadThresholdContext, scoreActivities, storeVo2, writeDailyLoad, writeScores, SCORE_COLS, type ScoreRow } from "./data/load.ts";
 import { emitEvent } from "./data/events.ts";
 import { refreshSummary } from "./summaries.ts";
-import { decayLevels, progressFromActivities, weeklyReplan } from "./data/compiler.ts";
+import { decayLevels, progressFromActivities } from "./data/compiler.ts";
 import { saveDynamics } from "./data/dynamics.ts";
 import type { FitDynamics } from "./garmin/fit.ts";
 import { addDays } from "../engine/metrics/dates.ts";
@@ -27,6 +27,7 @@ export type SyncOptions = {
 };
 
 export type SyncSummary = {
+  runId: number;
   from: string;
   to: string;
   activities: number;
@@ -38,15 +39,14 @@ export type SyncSummary = {
 
 const HEALTH_CHUNK_DAYS = 28;
 const PAGE = 100;
-/** Model summaries written per sync, to stay well inside the free tier. */
+/** Model summaries written per sync; the nightly catch-up does the rest. */
 const SUMMARY_LIMIT = 6;
 
 export async function runSync(o: SyncOptions): Promise<SyncSummary> {
   const log = o.log ?? (() => {});
   const { db, userId } = o;
-  const summary: SyncSummary = { from: o.from, to: o.to, activities: 0, newFiles: 0, healthDays: 0, loadDays: 0, warnings: [] };
-
   const run = must(await db.from("sync_runs").insert({ user_id: userId }).select("id").single()) as { id: number };
+  const summary: SyncSummary = { runId: run.id, from: o.from, to: o.to, activities: 0, newFiles: 0, healthDays: 0, loadDays: 0, warnings: [] };
 
   try {
     const garmin = createGarminClient(await getAccessToken(o.apiKey));
@@ -109,7 +109,8 @@ export async function runSync(o: SyncOptions): Promise<SyncSummary> {
     // 3b. Strength sets from new files, then titles and summaries for new activities (Sprint 11)
     const fresh = stored.filter((a) => newIds.has(a.id));
     for (const a of fresh.slice(0, SUMMARY_LIMIT)) {
-      await attempt(() => refreshSummary(db, a.id, undefined, userId), `summary for activity ${a.garmin_id}`, summary);
+      const w = (await attempt(() => refreshSummary(db, a.id, undefined, userId), `summary for activity ${a.garmin_id}`, summary)) as { written: boolean; reason?: string } | null;
+      if (w && !w.written && w.reason !== "Up to date") summary.warnings.push(`Summary for activity ${a.garmin_id} not written: ${w.reason ?? "no reason given"}`);
     }
 
     // 4. Daily health, in chunks
@@ -131,13 +132,13 @@ export async function runSync(o: SyncOptions): Promise<SyncSummary> {
     // 6. Rolling threshold estimate for the last day of the window (never changes zones)
     await attempt(() => computeEstimates(db, userId, [o.to]), "threshold estimate", summary);
 
-    // 7. Levels from new graded sessions (re-picking the coming week if they moved), the slow fade, and the Sunday re-plan (Sprint 12)
+    // 7. Levels from new graded sessions (re-picking the coming week if they moved), and the slow fade (Sprint 12)
     await attempt(() => progressFromActivities(db, fresh.map((a) => a.id), o.to, userId), "progression levels", summary);
     await attempt(() => decayLevels(db, o.to, userId), "level fade", summary);
-    await attempt(() => weeklyReplan(db, o.to, { userId }), "weekly re-plan", summary);
 
     must(await db.from("sync_runs").update({ finished_at: new Date().toISOString(), ok: true, summary }).eq("id", run.id));
-    await emitEvent(db, { type: "sync.run", source: "sync", entity: "sync_run", entityId: run.id, payload: { ok: true, activities: summary.activities, healthDays: summary.healthDays, warnings: summary.warnings.length } }, userId);
+    // Most runs find nothing new; only the others belong in the activity log.
+    if (summary.newFiles) await emitEvent(db, { type: "sync.run", source: "sync", entity: "sync_run", entityId: run.id, payload: { ok: true, activities: summary.activities, healthDays: summary.healthDays, warnings: summary.warnings.length } }, userId);
     return summary;
   } catch (e) {
     await db.from("sync_runs").update({ finished_at: new Date().toISOString(), ok: false, summary: { ...summary, error: errText(e) } }).eq("id", run.id);

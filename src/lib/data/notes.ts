@@ -1,5 +1,5 @@
 // The coach speaks first: one note a day on Today when something is new, and a
-// weekly note on Sundays. Written from templates by the nightly job.
+// weekly note on Sundays. Written from templates by the scheduled jobs.
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { addDays } from "../../engine/metrics/dates.ts";
 import { mondayOf } from "../../engine/shared/format.ts";
@@ -40,6 +40,9 @@ export async function dailyCandidates(db: SupabaseClient, today: string): Promis
 }
 
 export async function writeDailyNote(db: SupabaseClient, today: string, userId?: string): Promise<Note | null> {
+  // One a day: jobs run many times, and a note you dismissed must stay away.
+  const { data: have, error: readErr } = await db.from("coach_notes").select("id").eq("date", today).eq("kind", "daily").maybeSingle();
+  if (have || readErr) return null;
   const [cands, recent] = await Promise.all([dailyCandidates(db, today), db.from("coach_notes").select("key").gte("date", addDays(today, -7))]);
   const pick = pickNote(cands, new Set(((recent.data ?? []) as { key: string }[]).map((r) => r.key)));
   if (!pick) return null;
@@ -52,6 +55,8 @@ export async function writeDailyNote(db: SupabaseClient, today: string, userId?:
 export async function writeWeeklyNote(db: SupabaseClient, today: string, userId?: string): Promise<Note | null> {
   if (new Date(`${today}T00:00:00Z`).getUTCDay() !== 0) return null;
   const mon = mondayOf(today);
+  const { data: have, error: readErr } = await db.from("coach_notes").select("id").eq("date", today).eq("kind", "weekly").maybeSingle();
+  if (have || readErr) return null;
   const next = addDays(mon, 7);
   const [planned, acts, replan, levels, facts, nextKey] = await Promise.all([
     db.from("plan_sessions").select("date, status").gte("date", mon).lte("date", today).neq("session_type", "rest"),

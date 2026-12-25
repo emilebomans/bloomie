@@ -9,6 +9,7 @@ import { callClaude, ClaudeError } from "./ai/claude.ts";
 import type { ChatMsg } from "../engine/coach/claude.ts";
 import { todayIso } from "../engine/metrics/dates.ts";
 import { TIME_ZONE } from "./env.ts";
+import { pageAll } from "./thresholds.ts";
 import { inventedNumbers, type FactSheet, type Summary } from "../engine/analysis/facts.ts";
 import { prepareActivity, summaryFor } from "./data/analysis.ts";
 
@@ -113,12 +114,12 @@ export async function refreshSummary(db: SupabaseClient, activityId: number, lis
   return error ? { written: false, reason: error.message } : { written: true };
 }
 
-/** Activities without a model-written summary, newest first. */
+/** Activities without a model-written summary, newest first. One whose answer failed the number check is left out until its facts change. */
 export async function missingSummaries(db: SupabaseClient, limit: number): Promise<number[]> {
   const [acts, sums] = await Promise.all([
-    db.from("activities").select("id").order("start_time", { ascending: false }).limit(2000),
-    db.from("activity_summaries").select("activity_id, model"),
+    pageAll(db, "activities", "id, start_time", (q) => q.order("start_time", { ascending: false }).order("id")) as Promise<{ id: number }[]>,
+    pageAll(db, "activity_summaries", "activity_id, model, rejected", (q) => q.order("activity_id")) as Promise<{ activity_id: number; model: string; rejected: unknown }[]>,
   ]);
-  const done = new Set(((sums.data ?? []) as { activity_id: number; model: string }[]).filter((s) => s.model !== "template").map((s) => s.activity_id));
-  return ((acts.data ?? []) as { id: number }[]).map((a) => a.id).filter((id) => !done.has(id)).slice(0, limit);
+  const done = new Set(sums.filter((s) => s.model !== "template" || s.rejected).map((s) => s.activity_id));
+  return acts.map((a) => a.id).filter((id) => !done.has(id)).slice(0, limit);
 }

@@ -1,6 +1,6 @@
 // The forecast for your usual training hour, from Open-Meteo (free, no key),
 // stored in weather_daily with the pace slowdown it gives. Fetched by the
-// 05:30 sync for today and tomorrow, and by Today if it's missing.
+// scheduled syncs for today and tomorrow, and by Today if it's missing.
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { heatSlowdown, type Heat } from "../engine/plan/heat.ts";
 import { addDays } from "../engine/metrics/dates.ts";
