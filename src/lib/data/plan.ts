@@ -30,7 +30,7 @@ export type SessionRow = {
   planned_duration_s: number | null;
   planned_distance_m: number | null;
   planned_tss: number | null;
-  /** Local clock time "HH:MM:SS" (Sprint 15+, work calendar); null = the slot's default. */
+  /** Local clock time "HH:MM:SS" (used by Nutrition and the watch); null = the slot's default. */
   start_time?: string | null;
 };
 

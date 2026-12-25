@@ -32,12 +32,6 @@ export const CONNECTIONS: Connection[] = [
     setup: ["Google Cloud → enable Places API (New) → make a key limited to that API."],
     link: { href: "https://console.cloud.google.com/google/maps-apis/credentials", label: "Google Cloud" }, settings: { href: "/nutrition", label: "Nutrition" },
   },
-  {
-    id: "resend", name: "Work calendar, through Resend", group: "main", keys: ["RESEND_API_KEY", "CALENDAR_FROM"], optionalKeys: ["RESEND_WEBHOOK_SECRET"],
-    does: "Emails each planned session to your work address as a meeting invite.",
-    setup: ["You need a domain of your own, verified in Resend.", "CALENDAR_FROM looks like: Bloomie <plan@yourdomain.be>", "RESEND_WEBHOOK_SECRET is only for answers coming back from Outlook."],
-    link: { href: "https://resend.com/api-keys", label: "Resend" }, settings: { href: "/settings/calendar", label: "Work calendar" },
-  },
   { id: "gemini", name: "Gemini", group: "extra", keys: ["GEMINI_API_KEY"], does: "Takes over from Claude, free. On this tier Google may use what's sent to improve its products.", setup: [], link: { href: "https://aistudio.google.com/apikey", label: "Google AI Studio" } },
   { id: "groq", name: "Groq", group: "extra", keys: ["GROQ_API_KEY"], does: "Second free fallback, for short questions.", setup: [], link: { href: "https://console.groq.com/keys", label: "Groq Console" } },
   { id: "weather", name: "Open-Meteo", group: "extra", keys: [], does: "The forecast for heat-adjusted paces. No key needed.", setup: [], settings: { href: "/settings/system", label: "Training place" } },
@@ -76,13 +70,6 @@ export async function testConnection(id: string): Promise<string> {
       const res = await fetch("https://places.googleapis.com/v1/places:searchText", { method: "POST", headers: { "content-type": "application/json", "X-Goog-Api-Key": process.env.GOOGLE_MAPS_API_KEY!, "X-Goog-FieldMask": "places.id" }, body: JSON.stringify({ textQuery: "Leuven station", maxResultCount: 1 }), signal: AbortSignal.timeout(10_000), cache: "no-store" });
       await need(res);
       return "Places search works.";
-    }
-    case "resend": {
-      const res = await get("https://api.resend.com/domains", { authorization: `Bearer ${process.env.RESEND_API_KEY}` });
-      if (res.status === 401 && /restricted/i.test(await res.clone().text())) return "The key works for sending only, which is enough. Use Send or update invites now to check the domain.";
-      await need(res);
-      const d = ((await res.json()) as { data?: { name: string; status: string }[] }).data ?? [];
-      return d.length ? `Connected. Domains: ${d.map((x) => `${x.name} (${x.status})`).join(", ")}.` : "The key works, but no domain is set up in Resend yet.";
     }
     case "gemini":
       await need(await get("https://generativelanguage.googleapis.com/v1beta/models?pageSize=1", { "x-goog-api-key": process.env.GEMINI_API_KEY! }));

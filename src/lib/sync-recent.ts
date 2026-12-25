@@ -1,4 +1,3 @@
-import { syncInvites } from "./calendar/invites.ts";
 import { createAdminClient } from "./supabase/admin.ts";
 import { requireEnv, TIME_ZONE } from "./env.ts";
 import { runSync } from "./sync.ts";
@@ -45,8 +44,6 @@ export async function syncRecent(days = 3) {
     ["Forecast scores", () => scoreForecasts(db, to)],
     ["Weekly note", () => writeWeeklyNote(db, to, userId)],
     ["Coach note", () => writeDailyNote(db, to, userId)],
-    // Work calendar invites, after the morning rules may have changed today.
-    ["Calendar invites", () => syncInvites(db, userId, to, TIME_ZONE)],
     ["Workouts to the watch", async () => {
       const r = await syncWatch(db, userId, to);
       if (r.warnings.length) summary.warnings.push(`Workouts to the watch: ${r.warnings.join("; ")}`);

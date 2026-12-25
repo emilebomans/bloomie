@@ -1,4 +1,4 @@
-import { setSessionTime } from "@/app/settings/calendar/actions.ts";
+import { setSessionTime } from "@/app/calendar/actions.ts";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { createClient } from "@/lib/supabase/server.ts";
@@ -45,7 +45,7 @@ export default async function SessionPage({ params, searchParams }: { params: Pr
       </div>
       {moved ? <p className="notice" role="status" style={{ maxWidth: 720 }}>Moved. The rules checked it first.</p> : null}
       {blocked ? <p className="notice warn" role="alert" style={{ maxWidth: 720 }}>{blocked}</p> : null}
-      {timed ? <p className="notice" role="status" style={{ maxWidth: 720 }}>Time saved; the calendar invite follows.</p> : null}
+      {timed ? <p className="notice" role="status" style={{ maxWidth: 720 }}>Time saved.</p> : null}
       {error ? <p className="notice warn" role="alert" style={{ maxWidth: 720 }}>{error}</p> : null}
       {routeSaved ? <p className="notice" role="status" style={{ maxWidth: 720 }}>Route attached.</p> : null}
       <section className="panel" style={{ maxWidth: 720 }}>
@@ -62,7 +62,7 @@ export default async function SessionPage({ params, searchParams }: { params: Pr
             <input type="hidden" name="id" value={s.id} />
             <label className="small">Start time <input name="start_time" type="time" defaultValue={s.start_time ? s.start_time.slice(0, 5) : ""} /></label>
             <button type="submit" className="quiet small-btn">Set time</button>
-            <span className="small muted">Empty = the default for {s.slot === "am" ? "mornings" : s.slot === "pm" ? "afternoons" : "the day"} (Settings → Calendar).</span>
+            <span className="small muted">Empty = {s.slot === "am" ? "07:00" : "18:30"}.</span>
           </form>
         ) : null}
         {routable ? (

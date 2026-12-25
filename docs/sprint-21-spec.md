@@ -23,6 +23,10 @@ Built Dec 25, 2026.
 
 Each app, whether its key is set, how to get one, and a Test that changes nothing. Keys stay in the environment.
 
+## Removed: work-calendar invites
+
+The invites by email (PR #9) are out: the employer won't allow them. The code is in git at commit `8216ad8` if a way turns up. The tables from migration 0015 stay, empty. A session's start time stays, for Nutrition and the watch.
+
 ## Data
 
 Migration 0019: `provider_usage.cost_usd`, function `add_provider_usage`, table `workout_pushes` (RLS "own rows"). Until it is applied, Claude stays paused and nothing goes to the watch; the rest works.

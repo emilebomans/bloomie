@@ -185,3 +185,15 @@ export async function deleteManualWorkout(f: FormData) {
   revalidatePath("/");
   back(String(c.local_date), { added: `${c.name ?? "Workout"} deleted` });
 }
+
+/** Sets a session's clock time (or clears it back to the slot's default). */
+export async function setSessionTime(f: FormData) {
+  const id = Number(f.get("id"));
+  const t = str(f, "start_time", 5);
+  if (t && !/^([01]\d|2[0-3]):[0-5]\d$/.test(t)) redirect(`/plan/session/${id}?error=${encodeURIComponent("Time must look like 07:30.")}`);
+  const db = await createClient();
+  await applyPlanChange(db, [{ op: "update", table: "plan_sessions", id, patch: { start_time: t || null } }], { source: "you", reason: t ? `Time set to ${t}` : "Time back to the default" });
+  revalidatePath(`/plan/session/${id}`);
+  revalidatePath("/calendar");
+  redirect(`/plan/session/${id}?timed=1`);
+}
