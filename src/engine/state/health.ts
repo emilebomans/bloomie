@@ -1,12 +1,12 @@
 // What's wrong, if anything: missing keys, a failed sync, or no sync for
-// more than 26 hours. Pure, so every rule is tested.
+// more than 12 hours. Pure, so every rule is tested.
 
 export type SyncRun = { started_at: string; finished_at: string | null; ok: boolean | null; summary: { error?: string; warnings?: string[] } | null };
 export type Problem = { kind: "key" | "sync_failed" | "sync_stale" | "never_synced"; text: string };
 export type Health = { ok: boolean; problems: Problem[]; keys: Record<string, boolean>; lastSync: SyncRun | null; lastOk: SyncRun | null; runs: SyncRun[]; environment: string };
 
-/** The daily sync runs at 05:30 UTC; 26 h leaves room for a late run without crying wolf. */
-export const STALE_HOURS = 26;
+/** Syncs run from 06:00 to 22:00 and at 03:15; 12 h leaves room for a few missed ones without crying wolf. */
+export const STALE_HOURS = 12;
 
 export function checkHealth(i: { keys: Record<string, boolean>; required: string[]; runs: SyncRun[]; now: Date; environment: string }): Health {
   const problems: Problem[] = [];

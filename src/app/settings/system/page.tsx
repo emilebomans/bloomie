@@ -124,7 +124,7 @@ export default async function SystemPage({ searchParams }: { searchParams: Promi
       <section className="panel" aria-label="Activity summaries">
         <h3>Activity summaries</h3>
         <p className="small muted">
-          {sums.count ?? 0} of {acts.count ?? 0} activities have a summary written by a model; the rest show a template one until opened. New activities get one at the morning sync. Every number a model writes is checked against the activity&apos;s facts.
+          {sums.count ?? 0} of {acts.count ?? 0} activities have a summary written by a model; the rest show a template one until opened. New activities get one at the next sync, and up to 40 older ones every night. Every number a model writes is checked against the activity&apos;s facts.
         </p>
         <form action={backfillSummaries}>
           <button type="submit" className="small-btn">Write the next 12, newest first</button>

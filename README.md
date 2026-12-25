@@ -13,7 +13,7 @@ This repo is sprint 1 of the MVP spec: the data pipe, the metrics engine and a f
 | `src/engine/metrics/load.ts` | TSS (rTSS, hrTSS), fitness (CTL), fatigue (ATL), form (TSB), ramp rate |
 | `src/engine/metrics/readiness.ts` | HRV against its 60-day band, resting HR against baseline, short sleep |
 | `src/lib/sync.ts` | Pulls a date window from Garmin into Supabase and rebuilds daily load |
-| `src/app/api/sync/route.ts` | Daily sync, called by Vercel Cron at 05:30 UTC |
+| `src/app/api/sync/route.ts` | Sync, called by Vercel Schedules through the day (times in `vercel.json`) |
 | `src/app/page.tsx` | Today screen: readiness, load, latest sessions, "Sync now" |
 | `src/app/login/` | Magic-link sign-in, limited to your email |
 | `supabase/migrations/0001_init.sql` | All tables from the spec, row-level security, private bucket for .FIT files |
@@ -99,7 +99,7 @@ Also note how far back activities go: Garmin does not say how much history a per
 5. Test the cron route once:
    `curl -H "Authorization: Bearer YOUR_CRON_SECRET" https://YOUR-APP.vercel.app/api/sync`
 
-From then on the sync runs every morning at 05:30 UTC (06:30 in Luxembourg in winter).
+From then on the sync runs through the day, every night and on Sunday evening. See docs/sprint-22-spec.md.
 
 ### 9. On your phone
 
@@ -114,7 +114,7 @@ Method and sources: `docs/threshold-estimation.md`. It needs .FIT files, so run 
 npm run thresholds                         # weekly estimates for the last year
 ```
 
-The daily sync updates today's estimate. Estimates never change your zones on their own.
+Each sync updates today's estimate. Estimates never change your zones on their own.
 
 ## Notes
 

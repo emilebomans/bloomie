@@ -98,7 +98,7 @@ export default async function Today({ searchParams }: { searchParams: Promise<{ 
   const health = flags.health_card ? await systemHealth(supabase) : null;
   const isSunday = new Date(`${today}T00:00:00Z`).getUTCDay() === 0;
   const running = experiments.find((e) => e.status === "running" && e.start_date <= today);
-  // Plan: the morning rules run in the 05:30 sync; this catches a late night's data.
+  // Plan: the morning rules run in the scheduled syncs; this catches a late night's data.
   let morning: Awaited<ReturnType<typeof applyMorningRules>> | null = null;
   try {
     morning = await applyMorningRules(supabase, today);
