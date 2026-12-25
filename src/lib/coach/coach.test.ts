@@ -97,6 +97,14 @@ test("providers come from the keys that are set, Gemini first", async () => {
   assert.equal(providers({ GEMINI_API_KEY: "a" })[0].model, "gemini-3.8-flash");
 });
 
+test("Claude comes first when its key is set, with a cheaper model for routine texts", async () => {
+  const { providers } = await import("./run.ts");
+  const env = { GEMINI_API_KEY: "a", ANTHROPIC_API_KEY: "c" };
+  assert.deepEqual(providers(env).map((p) => p.model), ["claude-sonnet-5-6", "gemini-3.8-flash"]);
+  assert.equal(providers(env, "fast")[0].model, "claude-haiku-5-5");
+  assert.deepEqual(providers({ ...env, COACH_PROVIDERS: "claude" }).map((p) => p.key), ["claude"]);
+});
+
 test("the coach loop runs tools and returns the final text (API stubbed)", async () => {
   const bodies: Record<string, unknown>[] = [];
   await withFetch(
@@ -148,6 +156,75 @@ test("when every provider fails, the error names each one", async () => {
     () => new Response("down", { status: 503 }),
     async () => {
       await assert.rejects(coachTurn({} as never, TODAY, [], "hi", [P("gemini"), P("groq")]), /No coach provider answered\. Gemini 503: down \| Groq 503: down/);
+    },
+  );
+});
+
+/** A database that only knows the usage table; `spent` null makes it unreadable. */
+function usageDb(spent: number | null) {
+  const costs: number[] = [];
+  const q: Record<string, unknown> = {};
+  for (const k of ["select", "eq", "gte", "lte"]) q[k] = () => q;
+  q.then = (res: (v: unknown) => void) => res(spent === null ? { data: null, error: { message: "no column" } } : { data: [{ provider: "claude", requests: 1, cost_usd: spent }], error: null });
+  const db = { from: (t: string) => { if (t !== "provider_usage") throw new Error(t); return q; }, rpc: async (_n: string, a: { p_cost: number }) => (costs.push(a.p_cost), { error: null }) };
+  return { db: db as never, costs };
+}
+const CLAUDE = { key: "claude" as const, label: "Claude", url: "", model: "claude-sonnet-5-6", apiKey: "k" };
+const said = (content: unknown[], stop_reason: string) => new Response(JSON.stringify({ content, stop_reason, usage: { input_tokens: 1000, output_tokens: 100 } }));
+
+test("Claude runs the tools in its own format, and every call's cost is saved", async () => {
+  const bodies: Record<string, unknown>[] = [];
+  const { db, costs } = usageDb(0);
+  await withFetch(
+    (url, body) => {
+      assert.equal(url, "https://api.anthropic.com/v1/messages");
+      bodies.push(body);
+      return bodies.length === 1 ? said([{ type: "thinking", thinking: "", signature: "s" }, { type: "tool_use", id: "t1", name: "get_library", input: {} }], "tool_use") : said([{ type: "text", text: "Use thr_5x6." }], "end_turn");
+    },
+    async () => {
+      const r = await coachTurn(db, TODAY, [], "Which session?", [CLAUDE]);
+      assert.equal(r.text, "Use thr_5x6.");
+      assert.equal(r.usage.costUsd.toFixed(4), "0.0060");
+      assert.deepEqual(costs, [0.003, 0.003]);
+      const msgs = bodies[1].messages as { role: string; content: { type: string }[] }[];
+      assert.deepEqual(msgs.map((m) => m.content.map((b) => b.type)), [["text"], ["thinking", "tool_use"], ["tool_result"]]);
+      assert.equal("temperature" in bodies[0] || "tool_choice" in bodies[0], false);
+    },
+  );
+});
+
+test("past the monthly cap, or when spending can't be read, Claude is never called", async () => {
+  for (const spent of [10, null]) {
+    await withFetch(
+      (url) => {
+        assert.ok(url.includes("gemini"), url);
+        return reply({ content: "From Gemini." });
+      },
+      async () => {
+        const r = await coachTurn(usageDb(spent).db, TODAY, [], "hi", [CLAUDE, P("gemini")]);
+        assert.equal(r.usage.provider, "Gemini");
+      },
+    );
+    await assert.rejects(coachTurn(usageDb(spent).db, TODAY, [], "hi", [CLAUDE]), /No model is available now: Claude/);
+  }
+});
+
+test("Claude failing mid-turn hands over to Gemini without foreign tool calls", async () => {
+  let n = 0;
+  let sent: { role: string }[] = [];
+  await withFetch(
+    (url, body) => {
+      if (url.includes("gemini")) {
+        sent = body.messages as { role: string }[];
+        return reply({ content: "Done." });
+      }
+      return n++ === 0 ? said([{ type: "tool_use", id: "t1", name: "get_library", input: {} }], "tool_use") : new Response('{"error":{"message":"credit balance is too low"}}', { status: 400 });
+    },
+    async () => {
+      const r = await coachTurn(usageDb(0).db, TODAY, [], "hi", [CLAUDE, P("gemini")]);
+      assert.equal(r.text, "Done.");
+      assert.match(r.usage.fallbacks[0], /credit balance is too low/);
+      assert.deepEqual(sent.map((m) => m.role), ["system", "user", "user"]);
     },
   );
 });

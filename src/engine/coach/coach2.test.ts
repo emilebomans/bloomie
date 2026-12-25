@@ -88,9 +88,9 @@ test("tool results are capped at 2,000 characters, and the rest is paged", () =>
 });
 
 test("a used-up provider is skipped, and Groq only takes short prompts", () => {
-  const lim = { gemini: 200, cloudflare: 80, groq: 400 };
-  assert.equal(canUse("gemini", { gemini: 200 }, lim, 1000).ok, false);
-  assert.equal(canUse("gemini", { gemini: 199 }, lim, 1000).ok, true);
+  const lim = { claude: 400, gemini: 200, cloudflare: 80, groq: 400 };
+  assert.equal(canUse("gemini", { claude: 400, gemini: 200 }, lim, 1000).ok, false);
+  assert.equal(canUse("gemini", { claude: 400, gemini: 199 }, lim, 1000).ok, true);
   assert.equal(canUse("groq", {}, lim, 20000).ok, false); // about 5,000 tokens
   assert.equal(canUse("groq", {}, lim, 12000).ok, true);
 });

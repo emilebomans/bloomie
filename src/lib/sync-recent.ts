@@ -9,6 +9,7 @@ import { storeWeather } from "./weather.ts";
 import { learnFacts } from "./data/memory.ts";
 import { saveForecasts, scoreForecasts } from "./data/record.ts";
 import { writeDailyNote, writeWeeklyNote } from "./data/notes.ts";
+import { syncWatch } from "./watch/push.ts";
 import { syncBricks } from "./data/tri.ts";
 
 /** The daily job: re-pulls the last few days so late uploads and edits are caught, then runs the morning rules on today's plan. */
@@ -46,6 +47,10 @@ export async function syncRecent(days = 3) {
     ["Coach note", () => writeDailyNote(db, to, userId)],
     // Work calendar invites, after the morning rules may have changed today.
     ["Calendar invites", () => syncInvites(db, userId, to, TIME_ZONE)],
+    ["Workouts to the watch", async () => {
+      const r = await syncWatch(db, userId, to);
+      if (r.warnings.length) summary.warnings.push(`Workouts to the watch: ${r.warnings.join("; ")}`);
+    }],
   ];
   for (const [what, fn] of steps) {
     try {

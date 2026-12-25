@@ -26,7 +26,7 @@ export default async function LibraryPage() {
           <p className="small muted" style={{ marginBottom: 4 }}><Link href="/plan">Plan</Link></p>
           <h1>Workout library</h1>
           <p className="muted sub">
-            Targets come from your zones (LT1 {z.lt1} bpm, LTHR {z.lthr} bpm; swim CSS {pace(z.css ?? DEFAULT_CSS)}/100 m{z.css ? "" : " by default"}; bike {z.ftpW ? `FTP ${z.ftpW} W` : `HR from LTHR ${z.bikeLthr ?? z.lthr - 7}, no FTP set`}), so they move when the zones do. <Link href="/settings/sports">Set swim and bike thresholds</Link>. Download a session as a .FIT file and copy it to the watch's NewFiles folder over USB, or add it to a day.
+            Targets come from your zones (LT1 {z.lt1} bpm, LTHR {z.lthr} bpm; swim CSS {pace(z.css ?? DEFAULT_CSS)}/100 m{z.css ? "" : " by default"}; bike {z.ftpW ? `FTP ${z.ftpW} W` : `HR from LTHR ${z.bikeLthr ?? z.lthr - 7}, no FTP set`}), so they move when the zones do. <Link href="/settings/sports">Set swim and bike thresholds</Link>. Planned sessions can go to the watch by themselves (<Link href="/settings/connections">Connections</Link>). Or download a session as a .FIT file and copy it to the watch's NewFiles folder over USB, or add it to a day.
           </p>
         </div>
       </div>

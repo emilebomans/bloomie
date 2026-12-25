@@ -39,7 +39,7 @@ export async function sendMessage(f: FormData) {
     if (error) throw new Error(error.message);
     await emitEvent(db, { type: "coach.replied", source: "coach", entity: "chat", payload: { proposals: reply.proposals.length, tools: reply.toolLog.length } });
   } catch (e) {
-    const msg = e instanceof CoachOutOfBudget ? e.message : e instanceof CoachUnavailable ? "The coach isn't connected yet: add GEMINI_API_KEY (and GROQ_API_KEY as a fallback) in Vercel, Settings → Environment Variables, then redeploy." : `Something went wrong: ${e instanceof Error ? e.message : String(e)}`;
+    const msg = e instanceof CoachOutOfBudget ? e.message : e instanceof CoachUnavailable ? "The coach isn't connected yet: add ANTHROPIC_API_KEY (or a free GEMINI_API_KEY). Settings → Connections shows how." : `Something went wrong: ${e instanceof Error ? e.message : String(e)}`;
     await db.from("chat_messages").insert({ role: "assistant", content: msg, tool_calls: [] });
   }
   revalidatePath("/coach");

@@ -110,8 +110,8 @@ export async function applyPlanChange(db: SupabaseClient, ops: PlanOp[], meta: C
     { type: "plan.changed", source: meta.source, entity: "plan_version", entityId: v.id, payload: { summary, reason: meta.reason ?? null, added: diff.added.length, removed: diff.removed.length, changed: diff.changed.length } },
     meta.userId,
   );
-  // Keep the work-calendar invites in step (Sprint 15+: invites by email).
-  if (!meta.skipCalendar) queueCalendarSync(db, meta.userId);
+  // Keep the work-calendar invites and the watch in step.
+  queueCalendarSync(db, meta.userId, { invites: !meta.skipCalendar });
   return { versionId: Number(v.id), inserted, summary };
 }
 

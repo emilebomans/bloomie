@@ -1,12 +1,12 @@
 // Coach evals: 30 questions, each with the tools it must use and what the
 // answer must (or must not) say, scored automatically. Runs against your real
-// data and the free models, on demand only (not in CI), about 7 s apart to stay
+// data and the models you have keys for (Claude first, roughly $1 a run), on demand only (not in CI), about 7 s apart to stay
 // under the free per-minute limits. Nothing is saved: proposals stay in memory.
 //
 //   npm run eval:coach            all 30
 //   npm run eval:coach -- 5       the first 5
 //
-// Needs .env.local with SUPABASE_SERVICE_ROLE_KEY, BLOOMIE_USER_ID and GEMINI_API_KEY (GROQ_API_KEY optional).
+// Needs .env.local with SUPABASE_SERVICE_ROLE_KEY, BLOOMIE_USER_ID and ANTHROPIC_API_KEY or GEMINI_API_KEY.
 import { createAdminClient } from "../src/lib/supabase/admin.ts";
 import { coachTurn } from "../src/lib/coach/run.ts";
 import { todayIso, addDays } from "../src/engine/metrics/dates.ts";
@@ -62,7 +62,7 @@ async function main() {
   for (const [i, c] of CASES.slice(0, n).entries()) {
     const why: string[] = [];
     try {
-      const r = await coachTurn(db, T, [], c.q);
+      const r = await coachTurn(db, T, [], c.q, undefined, process.env.BLOOMIE_USER_ID);
       const used = r.toolLog.map((t) => t.tool);
       for (const t of c.tools ?? []) if (!used.includes(t)) why.push(`didn't call ${t}`);
       if (c.anyTool && !c.anyTool.some((t) => used.includes(t))) why.push(`called none of ${c.anyTool.join(", ")}`);

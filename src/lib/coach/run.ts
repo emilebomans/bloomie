@@ -1,18 +1,28 @@
 // One coach turn: the model reads what it needs through the tools, may propose
-// changes, and answers. Speaks the OpenAI chat-completions format, which both
-// Gemini (free tier) and Groq offer, and falls over from one to the next on a
-// rate limit or an error, even in the middle of a turn.
+// changes, and answers. Claude comes first, inside its monthly budget; the free
+// models (Gemini, Cloudflare, Groq) take over on a limit or an error, even in
+// the middle of a turn. The loop speaks the chat-completions format; Claude's
+// own format is translated in engine/coach/claude.ts.
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { CoachTools, TOOLS, type Proposal } from "./tools.ts";
 import { canUse, capResult, estimateTokens, type ProviderKey } from "../../engine/coach/budget.ts";
-import { limits, recordUsage, usageToday } from "./budget.ts";
+import { withoutClaude, type ChatMsg, type Completion } from "../../engine/coach/claude.ts";
+import { callClaude, ClaudeError, COACH_MODEL, FAST_MODEL } from "../ai/claude.ts";
+import { claudeBlocked, count, limits, openGate, type Gate } from "./budget.ts";
 import { coachContext } from "./context.ts";
 
 export type Provider = { key: ProviderKey; label: string; url: string; model: string; apiKey: string; extra?: Record<string, unknown> };
 
-/** Providers with a key set, in order: Gemini, Cloudflare Workers AI, Groq. COACH_PROVIDERS can reorder them, e.g. "groq,gemini". */
-export function providers(env: Record<string, string | undefined> = process.env): Provider[] {
+/**
+ * Providers with a key set, in order: Claude, Gemini, Cloudflare Workers AI,
+ * Groq. COACH_PROVIDERS can reorder them or leave some out, e.g. "claude" alone.
+ * "fast" is for short routine texts and uses Claude's cheapest model.
+ */
+export function providers(env: Record<string, string | undefined> = process.env, task: "coach" | "fast" = "coach"): Provider[] {
   const all: Record<string, Provider | null> = {
+    claude: env.ANTHROPIC_API_KEY
+      ? { key: "claude", label: "Claude", url: "https://api.anthropic.com/v1/messages", model: task === "coach" ? env.CLAUDE_COACH_MODEL || COACH_MODEL : env.CLAUDE_FAST_MODEL || FAST_MODEL, apiKey: env.ANTHROPIC_API_KEY }
+      : null,
     gemini: env.GEMINI_API_KEY
       ? {
           key: "gemini",
@@ -31,14 +41,13 @@ export function providers(env: Record<string, string | undefined> = process.env)
       ? { key: "groq", label: "Groq", url: "https://api.groq.com/openai/v1/chat/completions", model: env.GROQ_MODEL || "qwen/qwen3.8-27b", apiKey: env.GROQ_API_KEY }
       : null,
   };
-  const order = (env.COACH_PROVIDERS || "gemini,cloudflare,groq").split(",").map((s) => s.trim());
+  const order = (env.COACH_PROVIDERS || "claude,gemini,cloudflare,groq").split(",").map((s) => s.trim());
   return order.map((k) => all[k] ?? null).filter((p): p is Provider => p !== null);
 }
 
 const MAX_ROUNDS = 8;
-export const SYSTEM = (today: string, context = "") => `You are Bloomie's coach for one runner, Emile, who trains with a Norwegian-style approach: lots of easy running under LT1, controlled threshold intervals just under LT2 (around 2 to 3 mmol), long easy runs and strength.
-
-Today is ${today} (Europe/Brussels).
+/** The part that never changes, so Claude can cache it. */
+export const RULES = `You are Bloomie's coach for one runner, Emile, who trains with a Norwegian-style approach: lots of easy running under LT1, controlled threshold intervals just under LT2 (around 2 to 3 mmol), long easy runs and strength.
 
 How you work:
 - The snapshot below is current; use it first. Use the tools for every other number you state; never guess or invent data. Tool results are cut at 2,000 characters; call get_more with the id it gives for the rest.
@@ -50,22 +59,17 @@ How you work:
 - Travel, illness or a heavy work week: call propose_week_change with the dates and what's missing; the whole week is rebuilt by the plan compiler and shown as one card.
 - When the athlete states something lasting about themselves (a day they can't train, a preference, an injury history, a goal), call remember_fact. It only creates a "Remember this?" card; nothing is stored until they confirm.
 - You're not a doctor. For pain that lasts, chest symptoms, fainting or illness, say to see one and keep training easy or off.
-- Keep replies short: a few sentences or a short list. Use the athlete's units (km, min/km, bpm). No tables, no markdown headings.
+- Keep replies short: a few sentences or a short list. Use the athlete's units (km, min/km, bpm). No tables, no markdown headings.`;
+/** The part that changes: the date and today's snapshot. */
+export const situation = (today: string, context = "") => `Today is ${today} (Europe/Brussels).\n\n${context}`;
 
-${context}`;
-
-type ToolCall = { id: string; type: "function"; function: { name: string; arguments: string }; [k: string]: unknown };
-type ChatMsg =
-  | { role: "system" | "user"; content: string }
-  | { role: "assistant"; content: string | null; tool_calls?: ToolCall[]; [k: string]: unknown }
-  | { role: "tool"; tool_call_id: string; content: string };
 export type Msg = { role: "user" | "assistant"; content: string };
 
 export type CoachReply = {
   text: string;
   proposals: Proposal[];
   toolLog: { tool: string; input: unknown }[];
-  usage: { input: number; output: number; provider: string; model: string; fallbacks: string[] };
+  usage: { input: number; output: number; provider: string; model: string; fallbacks: string[]; costUsd: number };
 };
 
 export class CoachUnavailable extends Error {}
@@ -78,7 +82,10 @@ const OPENAI_TOOLS = TOOLS.map((t) => ({ type: "function", function: { name: t.n
 /** Groq's free tier allows about 7,000 input tokens a minute, so tool results sent to it are cut much shorter. */
 const GROQ_TOOL_CHARS = 3000;
 
-function forProvider(p: Provider, messages: ChatMsg[]): ChatMsg[] {
+function forProvider(p: Provider, all: ChatMsg[]): ChatMsg[] {
+  // One system message, and nothing in Claude's own format.
+  const system = all.filter((m) => m.role === "system").map((m) => m.content).join("\n\n");
+  const messages: ChatMsg[] = [{ role: "system", content: system }, ...withoutClaude(all.filter((m) => m.role !== "system"))];
   if (p.key === "gemini") return messages;
   return messages.map((m) =>
     m.role === "tool"
@@ -89,20 +96,27 @@ function forProvider(p: Provider, messages: ChatMsg[]): ChatMsg[] {
   );
 }
 
-type Completion = { choices: { message: { content: string | null; tool_calls?: ToolCall[]; [k: string]: unknown }; finish_reason: string }[]; usage?: { prompt_tokens?: number; completion_tokens?: number } };
-
-type Gate = { db: SupabaseClient; day: string; used: Record<string, number>; userId?: string };
-
-async function complete(list: Provider[], start: number, messages: ChatMsg[], fallbacks: string[], gate?: Gate): Promise<{ body: Completion; index: number }> {
+async function complete(list: Provider[], start: number, messages: ChatMsg[], fallbacks: string[], gate: Gate): Promise<{ body: Completion; index: number; cost: number }> {
   let lastError = "";
   const skipped: string[] = [];
   const chars = JSON.stringify(messages).length;
   for (let i = start; i < list.length; i++) {
     const p = list[i];
-    if (gate) {
-      const ok = canUse(p.key, gate.used, limits(), chars);
-      if (!ok.ok) {
-        skipped.push(ok.why!);
+    const ok = canUse(p.key, gate.used, limits(), chars);
+    const why = ok.ok ? (p.key === "claude" ? claudeBlocked(gate) : null) : ok.why;
+    if (why) {
+      skipped.push(why);
+      continue;
+    }
+    if (p.key === "claude") {
+      try {
+        const { body, cost } = await callClaude({ apiKey: p.apiKey, model: p.model, messages, tools: TOOLS });
+        await count(gate, "claude", (body.usage?.prompt_tokens ?? 0) + (body.usage?.completion_tokens ?? 0), cost);
+        return { body, index: i, cost };
+      } catch (e) {
+        if (e instanceof ClaudeError && e.cost) await count(gate, "claude", 0, e.cost);
+        lastError = `Claude ${e instanceof Error ? e.message : String(e)}`;
+        fallbacks.push(lastError);
         continue;
       }
     }
@@ -114,11 +128,8 @@ async function complete(list: Provider[], start: number, messages: ChatMsg[], fa
       });
       if (res.ok) {
         const body = (await res.json()) as Completion;
-        if (gate) {
-          gate.used[p.key] = (gate.used[p.key] ?? 0) + 1;
-          await recordUsage(gate.db, gate.day, p.key, (body.usage?.prompt_tokens ?? estimateTokens(chars)) + (body.usage?.completion_tokens ?? 0), gate.userId).catch(() => undefined);
-        }
-        return { body, index: i };
+        await count(gate, p.key, (body.usage?.prompt_tokens ?? estimateTokens(chars)) + (body.usage?.completion_tokens ?? 0));
+        return { body, index: i, cost: 0 };
       }
       lastError = `${p.label} ${res.status}: ${(await res.text()).slice(0, 300)}`;
       // Bad requests won't get better elsewhere unless it's a limit or an outage; fall over anyway, they share a format.
@@ -127,22 +138,22 @@ async function complete(list: Provider[], start: number, messages: ChatMsg[], fa
     }
     fallbacks.push(lastError);
   }
-  if (skipped.length && !lastError) throw new CoachOutOfBudget(`The free models are used up for today: ${skipped.join("; ")}. The budgets reset tomorrow.`);
+  if (skipped.length && !lastError) throw new CoachOutOfBudget(`No model is available now: ${skipped.join("; ")}. Daily budgets reset tomorrow, Claude's on the 1st.`);
   throw new Error(`No coach provider answered. ${[...skipped, ...fallbacks.slice(-(list.length - start))].join(" | ") || lastError}`);
 }
 
-export async function coachTurn(db: SupabaseClient, today: string, history: Msg[], userText: string, list: Provider[] = providers()): Promise<CoachReply> {
-  if (!list.length) throw new CoachUnavailable("No GEMINI_API_KEY or GROQ_API_KEY set in Vercel.");
+export async function coachTurn(db: SupabaseClient, today: string, history: Msg[], userText: string, list: Provider[] = providers(), userId?: string): Promise<CoachReply> {
+  if (!list.length) throw new CoachUnavailable("No ANTHROPIC_API_KEY, GEMINI_API_KEY or GROQ_API_KEY set.");
   const tools = new CoachTools(db, today);
-  const [context, used] = await Promise.all([coachContext(db, today).catch(() => ""), usageToday(db, today).catch(() => ({}))]);
-  const gate: Gate = { db, day: today, used };
-  const messages: ChatMsg[] = [{ role: "system", content: SYSTEM(today, context) }, ...history.map((m) => ({ role: m.role, content: m.content }) as ChatMsg), { role: "user", content: userText }];
-  const usage = { input: 0, output: 0, provider: "", model: "", fallbacks: [] as string[] };
+  const [context, gate] = await Promise.all([coachContext(db, today).catch(() => ""), openGate(db, today, userId)]);
+  const messages: ChatMsg[] = [{ role: "system", content: RULES }, { role: "system", content: situation(today, context) }, ...history.map((m) => ({ role: m.role, content: m.content }) as ChatMsg), { role: "user", content: userText }];
+  const usage = { input: 0, output: 0, provider: "", model: "", fallbacks: [] as string[], costUsd: 0 };
   let current = 0;
   let text = "";
   for (let round = 0; round < MAX_ROUNDS; round++) {
-    const { body, index } = await complete(list, current, messages, usage.fallbacks, gate);
+    const { body, index, cost } = await complete(list, current, messages, usage.fallbacks, gate);
     current = index; // stay on the provider that answered
+    usage.costUsd += cost;
     usage.provider = list[index].label;
     usage.model = list[index].model;
     usage.input += body.usage?.prompt_tokens ?? 0;

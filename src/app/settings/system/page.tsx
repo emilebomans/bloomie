@@ -7,7 +7,7 @@ import { recentEvents } from "@/lib/data/events.ts";
 import { backfillSummaries, saveTrainingPlace, toggleFlag } from "../actions.ts";
 import { trainingPlace } from "@/lib/weather.ts";
 import { McpToken } from "@/components/McpToken.tsx";
-import { limits } from "@/lib/coach/budget.ts";
+import { claudeSpend, limits } from "@/lib/coach/budget.ts";
 import { todayIso } from "@/engine/metrics/dates.ts";
 import { TIME_ZONE } from "@/lib/env.ts";
 import { headers } from "next/headers";
@@ -20,7 +20,7 @@ export const maxDuration = 60;
 export default async function SystemPage({ searchParams }: { searchParams: Promise<{ saved?: string; error?: string; n?: string; why?: string }> }) {
   const { saved, error, n, why } = await searchParams;
   const db = await createClient();
-  const [health, flags, events, place, sums, acts, usage, tokenRow, h] = await Promise.all([
+  const [health, flags, events, place, sums, acts, usage, tokenRow, h, spend] = await Promise.all([
     systemHealth(db),
     getFlags(db),
     recentEvents(db, 25),
@@ -30,6 +30,7 @@ export default async function SystemPage({ searchParams }: { searchParams: Promi
     db.from("provider_usage").select("provider, requests, tokens").eq("day", todayIso(TIME_ZONE)),
     db.from("settings").select("updated_at").eq("key", "mcp.token_hash").maybeSingle(),
     headers(),
+    claudeSpend(db, todayIso(TIME_ZONE)).catch(() => null),
   ]);
   const lim = limits();
   const used = new Map(((usage.data ?? []) as { provider: string; requests: number; tokens: number }[]).map((u) => [u.provider, u]));
@@ -123,21 +124,21 @@ export default async function SystemPage({ searchParams }: { searchParams: Promi
       <section className="panel" aria-label="Activity summaries">
         <h3>Activity summaries</h3>
         <p className="small muted">
-          {sums.count ?? 0} of {acts.count ?? 0} activities have a summary written by the free coach models; the rest show a template one until opened. New activities get one at the morning sync. Every number a model writes is checked against the activity&apos;s facts.
+          {sums.count ?? 0} of {acts.count ?? 0} activities have a summary written by a model; the rest show a template one until opened. New activities get one at the morning sync. Every number a model writes is checked against the activity&apos;s facts.
         </p>
         <form action={backfillSummaries}>
           <button type="submit" className="small-btn">Write the next 12, newest first</button>
         </form>
       </section>
 
-      <section className="panel" aria-label="Free models today">
-        <h3>Free models today</h3>
-        <p className="small muted">Requests used against each daily budget (set GEMINI_DAILY_REQUESTS, CLOUDFLARE_DAILY_REQUESTS or GROQ_DAILY_REQUESTS to change). When all are used up, the coach says so and comes back tomorrow.</p>
+      <section className="panel" aria-label="Models today">
+        <h3>Models today</h3>
+        <p className="small muted">{spend ? <>Claude has cost <strong>${spend.spent.toFixed(2)}</strong> of ${spend.cap.toFixed(2)} this month (CLAUDE_MONTHLY_BUDGET_USD changes the cap). </> : <>Claude&apos;s spending can&apos;t be read, so it is paused. </>}Past the cap the free models take over, each with its own daily budget. <Link href="/settings/connections">Connections</Link></p>
         <table className="small">
           <tbody>
-            {(["gemini", "cloudflare", "groq"] as const).map((p) => (
+            {(["claude", "gemini", "cloudflare", "groq"] as const).map((p) => (
               <tr key={p}>
-                <td>{p === "gemini" ? "Gemini" : p === "cloudflare" ? "Cloudflare Workers AI" : "Groq"}</td>
+                <td>{p === "claude" ? "Claude" : p === "gemini" ? "Gemini" : p === "cloudflare" ? "Cloudflare Workers AI" : "Groq"}</td>
                 <td>{used.get(p)?.requests ?? 0} of {lim[p]} requests</td>
                 <td className="muted">{used.get(p) ? `${Math.round(Number(used.get(p)!.tokens) / 1000)}k tokens` : ""}{p === "cloudflare" && !health.keys.CLOUDFLARE_AI_TOKEN ? "not set up (optional)" : ""}</td>
               </tr>

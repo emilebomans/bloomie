@@ -4,7 +4,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { checkHealth, type Health, type SyncRun } from "../engine/state/health.ts";
 
 export const REQUIRED_KEYS = ["NEXT_PUBLIC_SUPABASE_URL", "NEXT_PUBLIC_SUPABASE_ANON_KEY", "SUPABASE_SERVICE_ROLE_KEY", "GARMIN_PERSONAL_API_KEY", "CRON_SECRET", "BLOOMIE_USER_ID"] as const;
-export const OPTIONAL_KEYS = ["GEMINI_API_KEY", "GROQ_API_KEY", "CLOUDFLARE_ACCOUNT_ID", "CLOUDFLARE_AI_TOKEN"] as const;
+export const OPTIONAL_KEYS = ["ANTHROPIC_API_KEY", "INTERVALS_API_KEY", "GOOGLE_MAPS_API_KEY", "RESEND_API_KEY", "CALENDAR_FROM", "RESEND_WEBHOOK_SECRET", "GEMINI_API_KEY", "GROQ_API_KEY", "CLOUDFLARE_ACCOUNT_ID", "CLOUDFLARE_AI_TOKEN", "GRAPHHOPPER_API_KEY"] as const;
 
 export function keyStatus(): Record<string, boolean> {
   return Object.fromEntries([...REQUIRED_KEYS, ...OPTIONAL_KEYS].map((k) => [k, Boolean(process.env[k])]));

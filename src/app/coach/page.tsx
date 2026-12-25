@@ -7,9 +7,9 @@ import { clearChat, decide, sendMessage } from "./actions.ts";
 import { providers } from "@/lib/coach/run.ts";
 
 export const dynamic = "force-dynamic";
-export const maxDuration = 60;
+export const maxDuration = 300; // several model calls with tools in one reply
 
-type Row = { id: number; created_at: string; role: "user" | "assistant"; content: string; proposed_change: { proposals?: Proposal[] } | null; tool_calls: { tool: string; input: unknown }[]; usage: { provider?: string; model?: string; fallbacks?: string[] } | null };
+type Row = { id: number; created_at: string; role: "user" | "assistant"; content: string; proposed_change: { proposals?: Proposal[] } | null; tool_calls: { tool: string; input: unknown }[]; usage: { provider?: string; model?: string; fallbacks?: string[]; costUsd?: number } | null };
 
 const SUGGESTIONS = [
   "I'm in London Monday to Wednesday next week, no gym and no time to run. Rebuild the week.",
@@ -66,7 +66,7 @@ export default async function CoachPage() {
       </div>
       {!connected ? (
         <p className="notice warn" role="status">
-          Not connected yet. Add <code>GEMINI_API_KEY</code> (free, from aistudio.google.com) and <code>GROQ_API_KEY</code> (free, from console.groq.com, used when Gemini hits its limit) in Vercel under Settings → Environment Variables, then redeploy.
+          Not connected yet. Add a Claude key, or a free Gemini one: <Link href="/settings/connections">Settings → Connections</Link> shows how.
         </p>
       ) : null}
 
@@ -80,7 +80,7 @@ export default async function CoachPage() {
               <details className="small muted">
                 <summary>
                   Looked at {[...new Set(m.tool_calls.map((t) => TOOL_LABEL[t.tool] ?? t.tool))].join(", ")}
-                  {m.usage?.provider ? ` · ${m.usage.provider} (${m.usage.model})${m.usage.fallbacks?.length ? ", after a fallback" : ""}` : ""}
+                  {m.usage?.provider ? ` · ${m.usage.provider} (${m.usage.model})${m.usage.fallbacks?.length ? ", after a fallback" : ""}${m.usage.costUsd ? `, $${m.usage.costUsd.toFixed(3)}` : ""}` : ""}
                 </summary>
                 <ul className="plain">{m.tool_calls.map((t, j) => <li key={j}><code>{t.tool}</code> {JSON.stringify(t.input)}</li>)}</ul>
               </details>
@@ -141,7 +141,7 @@ export default async function CoachPage() {
         <div className="row" style={{ justifyContent: "space-between" }}>
           <span className="small muted">
             {connected ? `${list.map((p) => p.label).join(", then ")}. ` : ""}Replies take 10 to 30 seconds while it reads your data. Not medical advice.
-            {list.some((p) => p.key === "gemini") ? " On Gemini's free tier, Google may use what's sent to improve its products." : ""}
+            {list.some((p) => p.key === "gemini") ? " When Gemini's free tier answers, Google may use what's sent to improve its products." : ""}
           </span>
           <button type="submit" disabled={!connected}>Send</button>
         </div>

@@ -8,7 +8,7 @@ export const EXPORT_TABLES = [
   "athlete_events", "plan_versions", "athlete_state", "settings", "sport_profiles", "daily_load_by_sport", "vo2max_readings",
   "weather_daily", "readiness_daily", "activity_analysis", "exercises", "strength_sets", "activity_summaries",
   "progression_levels", "level_history", "availability_blocks", "weekly_replans", "memory_facts", "forecasts", "coach_notes", "provider_usage",
-  "brick_groups", "season_queue", "calendar_invites", "calendar_messages",
+  "brick_groups", "season_queue", "calendar_invites", "calendar_messages", "workout_pushes",
 ] as const;
 
 /** Also written as CSV, for spreadsheets. */

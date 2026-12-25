@@ -1,13 +1,14 @@
-// Free-tier budgets and tool-result caps for the coach.
+// Budgets and tool-result caps for the coach. Claude is paid: its real limit
+// is the monthly cap in claude.ts, and the daily count only stops a runaway loop.
 //
-// Each provider has a daily request budget (from env, with defaults under the
+// Each free provider has a daily request budget (from env, with defaults under the
 // free tiers as of Dec 2026: Gemini Flash about 250 requests a day, Cloudflare
 // Workers AI 10,000 neurons a day, Groq 1,000 requests a day). Groq's free tier
 // also allows only about 6,000 tokens a minute, so it's used only for prompts
 // under 4,000 tokens.
 
-export type ProviderKey = "gemini" | "cloudflare" | "groq";
-export const DEFAULT_DAILY: Record<ProviderKey, number> = { gemini: 200, cloudflare: 80, groq: 400 };
+export type ProviderKey = "claude" | "gemini" | "cloudflare" | "groq";
+export const DEFAULT_DAILY: Record<ProviderKey, number> = { claude: 400, gemini: 200, cloudflare: 80, groq: 400 };
 export const GROQ_MAX_PROMPT_TOKENS = 4000;
 
 /** About 4 characters a token for English and JSON. */
