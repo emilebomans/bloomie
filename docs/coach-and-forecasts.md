@@ -4,12 +4,10 @@
 
 Code: `src/lib/coach/`, page `/coach`.
 
-- **Models:** Gemini first, Groq as fallback, both through their free tiers and the OpenAI chat-completions format.
-  - Keys: `GEMINI_API_KEY` (aistudio.google.com) and `GROQ_API_KEY` (console.groq.com) in Vercel.
-  - Models: `gemini-3.8-flash` and `qwen/qwen3.8-27b` by default; change them with `GEMINI_MODEL`, `GROQ_MODEL`, and the order with `COACH_PROVIDERS`.
-  - Fallback: a rate limit or error on one provider moves the rest of the reply to the next, even mid-reply. Gemini-only fields (thought signatures) are stripped before Groq sees the conversation. Each reply records which provider answered.
-  - Privacy: on Gemini's free tier, Google may use what's sent (your health and training data) to improve its products.
-  - Tool results are cut to 24,000 characters to stay inside free-tier token limits.
+- **Models:** Claude first (Sprint 21), then the free tiers of Gemini, Cloudflare and Groq. See docs/sprint-21-spec.md.
+  - Keys: `ANTHROPIC_API_KEY`, `GEMINI_API_KEY`, `GROQ_API_KEY`. Order: `COACH_PROVIDERS`.
+  - Fallback: a limit, the monthly cap or an error moves the rest of the reply to the next model, even mid-reply. Each reply records which one answered and what it cost.
+  - Privacy: on Gemini's free tier, Google may use what's sent (your health and training data) to improve its products. `COACH_PROVIDERS=claude` keeps it off the free tiers.
 - **Reads, never writes.** Tools: `get_overview`, `get_plan`, `get_activities`, `get_health`, `get_insights`, `get_predictions`, `get_library`. They use your signed-in client, so row-level security applies.
 - **Proposes.** `propose_change` (swap, move, skip or add one session) saves nothing. It runs the guard and, if the change passes, puts an Accept / Decline card under the reply.
 - **Accept re-checks** the change against that moment's data, then writes it with the reason and keeps the original session, the same way the morning rules do.
@@ -26,7 +24,7 @@ Code: `src/lib/coach/`, page `/coach`.
 
 ## Forecasts (Sprint 7)
 
-Code: `src/lib/predict/`. Shown under Insights → Forecast, and read by the coach.
+Code: `src/engine/predict/`. Shown under Insights → Forecast, and read by the coach.
 
 ### Race predictions (`race.ts`)
 

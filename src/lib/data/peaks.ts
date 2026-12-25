@@ -1,5 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { DISTANCE_PEAKS, DURATION_PEAKS, type Effort } from "../analytics.ts";
+import { DISTANCE_PEAKS, DURATION_PEAKS, type Effort } from "../../engine/shared/analytics.ts";
 
 const RUNS = ["running", "trail_running", "track_running", "street_running", "treadmill_running", "ultra_run"];
 

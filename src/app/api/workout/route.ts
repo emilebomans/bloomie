@@ -2,10 +2,14 @@
 // GET /api/workout?session=123  or  /api/workout?key=thr_5x6
 import { NextResponse, type NextRequest } from "next/server";
 import { createClient } from "@/lib/supabase/server.ts";
-import { latestZones } from "@/lib/data/zones.ts";
-import { planZones, sessionWorkout, SESSION_COLS, type SessionRow } from "@/lib/data/plan.ts";
-import { workoutByKey } from "@/lib/plan/library.ts";
-import { fitFileName, workoutFit } from "@/lib/plan/fit.ts";
+import { planZonesFull } from "@/lib/data/tri.ts";
+import { sessionWorkout, SESSION_COLS, type SessionRow } from "@/lib/data/plan.ts";
+import { workoutByKey } from "@/engine/plan/library.ts";
+import { fitFileName, workoutFit } from "@/engine/plan/fit.ts";
+import { heatZones } from "@/engine/plan/heat.ts";
+import { heatFor } from "@/lib/weather.ts";
+import { todayIso } from "@/engine/metrics/dates.ts";
+import { TIME_ZONE } from "@/lib/env.ts";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -29,7 +33,9 @@ export async function GET(request: NextRequest) {
   } else if (/^[a-z0-9_]{1,40}$/.test(key)) workout = workoutByKey(key);
   if (!workout || workout.type === "rest" || workout.type === "race") return NextResponse.json({ error: "no workout to export" }, { status: 404 });
 
-  const bytes = workoutFit(workout, planZones(await latestZones(db)));
+  // On a hot day, pace targets in the file slow down; heart-rate targets don't change.
+  const heat = date ? await heatFor(db, date, todayIso(TIME_ZONE), TIME_ZONE) : null;
+  const bytes = workoutFit(workout, heatZones(await planZonesFull(db), heat?.slowdownPct ?? 0));
   return new NextResponse(Buffer.from(bytes), {
     headers: {
       "content-type": "application/vnd.ant.fit",

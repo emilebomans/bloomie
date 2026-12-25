@@ -5,7 +5,7 @@
   "description": "Personal training dashboard and auto-coach on Garmin data, Norwegian-method style.",
   "type": "module",
   "engines": {
-    "node": ">=22.18"
+    "node": "22.x"
   },
   "scripts": {
     "dev": "next dev",
@@ -15,7 +15,11 @@
     "test": "node --test \"src/**/*.test.ts\"",
     "backfill": "node --env-file=.env.local scripts/backfill.ts",
     "probe": "node --env-file=.env.local scripts/probe-garmin.ts",
-    "thresholds": "node --env-file=.env.local scripts/thresholds.ts"
+    "thresholds": "node --env-file=.env.local scripts/thresholds.ts",
+    "rebuild": "node --env-file=.env.local scripts/rebuild.ts",
+    "fixture": "node --env-file=.env.local scripts/fixture.ts",
+    "eval:coach": "node --env-file=.env.local scripts/eval-coach.ts",
+    "dynamics": "node --env-file=.env.local scripts/dynamics.ts"
   },
   "dependencies": {
     "@fontsource-variable/archivo": "^5.3.1",
@@ -23,11 +27,13 @@
     "@supabase/ssr": "^0.6.1",
     "@supabase/supabase-js": "^2.49.0",
     "fflate": "^0.8.2",
+    "leaflet": "^1.9.4",
     "next": "^15.5.0",
     "react": "^19.1.0",
     "react-dom": "^19.1.0"
   },
   "devDependencies": {
+    "@types/leaflet": "^1.9.23",
     "@types/node": "^22.15.0",
     "@types/react": "^19.1.0",
     "@types/react-dom": "^19.1.0",

@@ -2,6 +2,7 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server.ts";
+import { emitEvent } from "@/lib/data/events.ts";
 
 const scale = (v: FormDataEntryValue | null, lo: number, hi: number) => {
   const n = Number(v);
@@ -30,6 +31,7 @@ export async function saveDailyLog(formData: FormData) {
     { onConflict: "user_id,date" },
   );
   if (error) throw new Error(`Could not save: ${error.message}`);
+  await emitEvent(db, { type: "wellness.logged", source: "you", entity: "daily_log", entityId: date, payload: { illness: formData.get("illness") === "on", pain: formData.get("pain") === "on", fatigue: scale(formData.get("fatigue"), 1, 5), soreness: scale(formData.get("soreness"), 1, 5) } });
   revalidatePath(`/metrics/${date}`);
   redirect(`/metrics/${date}?saved=1`);
 }

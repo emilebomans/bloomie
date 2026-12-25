@@ -3,6 +3,8 @@
 
 import { unzipSync } from "fflate";
 import { Decoder, Stream } from "@garmin/fitsdk";
+import { categoryLabel, normCategory, type StrengthSet } from "../../engine/analysis/strength.ts";
+import { rightShare, type DynLap, type DynRecord } from "../../engine/analysis/dynamics.ts";
 
 export type ParsedLap = {
   lap_index: number;
@@ -31,6 +33,7 @@ export type FitRecord = {
   speedMps: number | null;
   hr: number | null;
   altitudeM: number | null;
+  powerW?: number | null;
 };
 
 function decode(fitBytes: Uint8Array): Record<string, Record<string, unknown>[]> {
@@ -43,10 +46,88 @@ export function parseLaps(fitBytes: Uint8Array): ParsedLap[] {
   return lapsFrom(decode(fitBytes));
 }
 
-/** Laps and second-by-second records from one decode. */
-export function parseFit(fitBytes: Uint8Array): { laps: ParsedLap[]; records: FitRecord[] } {
+export type FitDynamics = { records: DynRecord[]; laps: DynLap[]; swim: { lengths: number; strokesPerLen: number | null } | null };
+
+/** Laps, second-by-second records, strength sets and dynamics (Sprint 17) from one decode. */
+export function parseFit(fitBytes: Uint8Array): { laps: ParsedLap[]; records: FitRecord[]; sets: StrengthSet[]; dyn: FitDynamics } {
   const messages = decode(fitBytes);
-  return { laps: lapsFrom(messages), records: recordsFrom(messages) };
+  return { laps: lapsFrom(messages), records: recordsFrom(messages), sets: setsFrom(messages), dyn: dynamicsFrom(messages) };
+}
+
+/** Running dynamics, cycling cadence and pedal balance, temperature, lap averages and pool lengths. */
+export function dynamicsFrom(messages: Record<string, Record<string, unknown>[]>): FitDynamics {
+  const sport = String((messages.sessionMesgs ?? [])[0]?.sport ?? "");
+  const running = sport === "running" || sport === "walking" || sport === "hiking";
+  const cyc = sport === "cycling";
+  const records: DynRecord[] = (messages.recordMesgs ?? [])
+    .filter((r) => r.timestamp instanceof Date)
+    .map((r) => {
+      // FIT running cadence counts one foot: steps a minute is twice it, plus the fraction.
+      const c = num(r.cadence);
+      const frac = num(r.fractionalCadence) ?? 0;
+      return {
+        t: (r.timestamp as Date).getTime() / 1000,
+        speedMps: num(r.enhancedSpeed) ?? num(r.speed),
+        hr: num(r.heartRate),
+        cadenceSpm: running && c !== null ? (c + frac) * 2 : null,
+        bikeRpm: cyc ? c : null,
+        gctMs: num(r.stanceTime),
+        gctBalance: num(r.stanceTimeBalance),
+        voMm: num(r.verticalOscillation),
+        vratio: num(r.verticalRatio),
+        stepMm: num(r.stepLength),
+        powerW: num(r.power),
+        rightPct: rightShare(r.leftRightBalance),
+        tempC: num(r.temperature),
+      };
+    });
+  const laps: DynLap[] = (messages.lapMesgs ?? []).map((l, i) => {
+    const rc = num(l.avgRunningCadence) ?? (running ? num(l.avgCadence) : null);
+    const fr = num(l.avgFractionalCadence) ?? 0;
+    const vo = num(l.avgVerticalOscillation);
+    const step = num(l.avgStepLength);
+    return {
+      lap: i,
+      durationS: num(l.totalTimerTime) ?? num(l.totalElapsedTime),
+      speedMps: num(l.enhancedAvgSpeed) ?? num(l.avgSpeed),
+      cadenceSpm: rc !== null ? Math.round((rc + fr) * 2 * 10) / 10 : null,
+      gctMs: num(l.avgStanceTime),
+      voCm: vo !== null ? Math.round(vo) / 10 : null,
+      strideM: step !== null ? Math.round(step / 10) / 100 : null,
+      vratioPct: num(l.avgVerticalRatio),
+      powerW: num(l.avgPower),
+    };
+  });
+  const lengths = (messages.lengthMesgs ?? []).filter((x) => x.lengthType === "active");
+  const strokes = lengths.map((x) => num(x.totalStrokes)).filter((x): x is number => x !== null);
+  const swim = lengths.length ? { lengths: lengths.length, strokesPerLen: strokes.length ? strokes.reduce((a, b) => a + b, 0) / strokes.length : null } : null;
+  return { records, laps, swim };
+}
+
+/** Strength sets as the watch logged them (set messages), named from the file's exercise titles where present. */
+export function setsFrom(messages: Record<string, Record<string, unknown>[]>): StrengthSet[] {
+  const titles = new Map<string, string>();
+  for (const t of messages.exerciseTitleMesgs ?? []) {
+    const name = typeof t.wktStepName === "string" ? t.wktStepName : null;
+    const cat = typeof t.exerciseCategory === "string" ? t.exerciseCategory : null;
+    if (name && cat) titles.set(`${cat}:${num(t.exerciseName) ?? ""}`, name);
+  }
+  return (messages.setMesgs ?? []).map((m, i) => {
+    const raw = Array.isArray(m.category) ? m.category[0] : m.category;
+    const cat = typeof raw === "string" && raw !== "unknown" ? raw : null;
+    const sub = Array.isArray(m.categorySubtype) ? num(m.categorySubtype[0]) : num(m.categorySubtype);
+    const kind = m.setType === "rest" ? "rest" : "active";
+    const weight = num(m.weight);
+    return {
+      order: i + 1,
+      exercise: kind === "rest" ? "Rest" : (cat && titles.get(`${cat}:${sub ?? ""}`)) || categoryLabel(cat),
+      category: normCategory(cat),
+      reps: kind === "rest" ? null : num(m.repetitions),
+      kg: weight && weight > 0 ? Math.round(weight * 10) / 10 : null,
+      seconds: num(m.duration),
+      kind,
+    } satisfies StrengthSet;
+  });
 }
 
 function recordsFrom(messages: Record<string, Record<string, unknown>[]>): FitRecord[] {
@@ -58,6 +139,7 @@ function recordsFrom(messages: Record<string, Record<string, unknown>[]>): FitRe
       speedMps: num(r.enhancedSpeed) ?? num(r.speed),
       hr: num(r.heartRate),
       altitudeM: num(r.enhancedAltitude) ?? num(r.altitude),
+      powerW: num(r.power),
     }));
 }
 

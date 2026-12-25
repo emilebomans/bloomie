@@ -1,15 +1,15 @@
 import Link from "next/link";
-import type { Split } from "@/lib/intensity.ts";
-import { intensitySplit } from "@/lib/intensity.ts";
-import { sportFamily, sportLabel } from "@/lib/sports.ts";
-import { fmtDayLong, fmtDuration, fmtKm, fmtNum, fmtPace, num } from "@/lib/format.ts";
+import type { Split } from "@/engine/shared/intensity.ts";
+import { intensitySplit } from "@/engine/shared/intensity.ts";
+import { sportFamily, sportLabel } from "@/engine/shared/sports.ts";
+import { fmtDayLong, fmtDuration, fmtKm, fmtNum, fmtPace, num } from "@/engine/shared/format.ts";
 import type { Stream } from "@/lib/stream.ts";
 import { Ribbon } from "@/components/Ribbon.tsx";
 import { SeriesPanel } from "@/components/Charts.tsx";
 import type { SessionRow } from "@/lib/data/plan.ts";
 import { sessionWorkout } from "@/lib/data/plan.ts";
-import type { PlanZones } from "@/lib/plan/library.ts";
-import { COMPLIANCE_LABEL, type Match } from "@/lib/plan/compliance.ts";
+import type { PlanZones } from "@/engine/plan/library.ts";
+import { COMPLIANCE_LABEL, type Match } from "@/engine/plan/compliance.ts";
 import { WorkoutSteps } from "@/components/plan/WorkoutDetail.tsx";
 
 export type Activity = {
@@ -51,9 +51,19 @@ export type ActivityData = {
   action: (formData: FormData) => void | Promise<void>;
   medals?: { category: string; window: string; rank: 1 | 2 | 3 }[];
   planned?: { s: SessionRow; z: PlanZones; match: Match };
+  /** How this session's load was worked out, with the override menu. */
+  loadPanel?: React.ReactNode;
+  /** Title, two-sentence summary and note (Sprint 11). */
+  summaryCard?: React.ReactNode;
+  /** Edit and delete for a workout added by hand (Sprint 15). */
+  manual?: React.ReactNode;
+  /** Intervals, planned against actual bands, decoupling, W′ balance. */
+  analysis?: React.ReactNode;
+  /** Sets, RPE and progress for strength sessions. */
+  strength?: React.ReactNode;
 };
 
-export function ActivityView({ a, laps, log, lactate, shoes, bands, stream, saved, action, medals = [], planned }: ActivityData) {
+export function ActivityView({ a, laps, log, lactate, shoes, bands, stream, saved, action, medals = [], planned, loadPanel, summaryCard, analysis, strength, manual }: ActivityData) {
   const split: Split = intensitySplit(laps, bands.lthr, bands.lt1);
   const fam = sportFamily(a.sport);
   const isRun = fam === "run";
@@ -84,7 +94,7 @@ export function ActivityView({ a, laps, log, lactate, shoes, bands, stream, save
           {medals.length ? (
             <div className="badges" aria-label="Peak performances in this workout">
               {medals.map((m) => (
-                <Link key={m.category} href="/peaks" className="badge" style={{ textDecoration: "none" }}>
+                <Link key={m.category} href="/metrics/peaks" className="badge" style={{ textDecoration: "none" }}>
                   <span className={`medal m${m.rank}`}>{m.rank}</span>
                   {m.category}, {m.window.toLowerCase()}
                 </Link>
@@ -96,7 +106,9 @@ export function ActivityView({ a, laps, log, lactate, shoes, bands, stream, save
 
       <div className="split">
         <div>
-          <section className="panel" aria-label="Summary">
+          {manual}
+          {summaryCard}
+          <section className="panel" aria-label="Stats">
             <div className="stats">
               <Stat k="Duration" v={fmtDuration(dur)} />
               {a.distance_m ? <Stat k="Distance" v={fmtKm(num(a.distance_m), 2)} /> : null}
@@ -113,6 +125,8 @@ export function ActivityView({ a, laps, log, lactate, shoes, bands, stream, save
               {power ? <Stat k="Average power" v={fmtNum(power)} unit="W" /> : null}
               {isRun && a.cadence ? <Stat k="Cadence" v={fmtNum(num(a.cadence))} unit="spm" /> : null}
             </div>
+
+            {loadPanel}
 
             {planned ? <PlannedVsCompleted p={planned} a={a} /> : null}
 
@@ -140,8 +154,11 @@ export function ActivityView({ a, laps, log, lactate, shoes, bands, stream, save
             ) : null}
           </section>
 
-          <h2>Analyze</h2>
-          {stream ? (
+          {strength}
+          {analysis}
+
+          {fam === "strength" && !stream ? null : <h2>Analyze</h2>}
+          {fam === "strength" && !stream ? null : stream ? (
             <section className="panel">
               {isRun ? (
                 <SeriesPanel

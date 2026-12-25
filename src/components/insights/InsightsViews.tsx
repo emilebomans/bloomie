@@ -1,10 +1,10 @@
 import Link from "next/link";
-import { addDays } from "@/lib/metrics/dates.ts";
-import { fmtDayShort } from "@/lib/format.ts";
-import { areaLabel } from "@/lib/insights/types.ts";
-import { fmtChange, fmtMeasure } from "@/lib/insights/format.ts";
-import { EXPERIMENT_METRICS, EXPERIMENT_TEMPLATES, MONTH_POINTS, type Evaluation, type ExperimentResult, type ExperimentRow, type MeasureChange, type MonthlyRow, type WeeklyReview } from "@/lib/insights/engine.ts";
-import { endExperiment, startExperiment } from "@/app/insights/actions.ts";
+import { addDays } from "@/engine/metrics/dates.ts";
+import { fmtDayShort } from "@/engine/shared/format.ts";
+import { areaLabel } from "@/engine/insights/types.ts";
+import { fmtChange, fmtMeasure } from "@/engine/insights/format.ts";
+import { EXPERIMENT_METRICS, EXPERIMENT_TEMPLATES, MONTH_POINTS, type Evaluation, type ExperimentResult, type ExperimentRow, type MeasureChange, type MonthlyRow, type WeeklyReview } from "@/engine/insights/engine.ts";
+import { endExperiment, startExperiment } from "@/app/plan/insights/actions.ts";
 import { InsightCard, OutcomeLine } from "./InsightCard.tsx";
 
 // ---------- Now ----------
@@ -116,7 +116,7 @@ export function WeekView({ review, today }: { review: WeeklyReview; today: strin
         <section className="panel" style={{ marginTop: 16 }}>
           <h3>Try next</h3>
           <p>{review.next.chosenAction}</p>
-          <p className="small"><Link href={`/insights#${review.next.key.replace(".", "-")}`}>Respond on the card</Link></p>
+          <p className="small"><Link href={`/plan/insights#${review.next.key.replace(".", "-")}`}>Respond on the card</Link></p>
         </section>
       ) : null}
     </>

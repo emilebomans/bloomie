@@ -2,17 +2,23 @@
 import Link from "next/link";
 import type { SessionRow } from "@/lib/data/plan.ts";
 import { sessionWorkout } from "@/lib/data/plan.ts";
-import type { PlanZones } from "@/lib/plan/library.ts";
-import { phaseLabel } from "@/lib/plan/generator.ts";
-import { COMPLIANCE_LABEL, type Match } from "@/lib/plan/compliance.ts";
-import { fmtDuration } from "@/lib/format.ts";
+import type { PlanZones } from "@/engine/plan/library.ts";
+import { phaseLabel } from "@/engine/plan/generator.ts";
+import { COMPLIANCE_LABEL, type Match } from "@/engine/plan/compliance.ts";
+import { fmtDuration } from "@/engine/shared/format.ts";
 import { deleteSession, keepOriginal, setSessionStatus } from "@/app/plan/actions.ts";
 import { FitLink, WorkoutSteps } from "./WorkoutDetail.tsx";
+import { heatZones } from "@/engine/plan/heat.ts";
+import type { DayHeat } from "@/lib/weather.ts";
+
+const MORNING_RULES = ["illness", "pain", "recover", "trim"];
 
 const SLOT = { am: "Morning", pm: "Afternoon", single: "" } as const;
 
-export function SessionCard({ s, z, match, back = "today", compact }: { s: SessionRow; z: PlanZones; match?: Match; back?: "today" | "calendar"; compact?: boolean }) {
+export function SessionCard({ s, z: baseZ, match, back = "today", compact, heat }: { s: SessionRow; z: PlanZones; match?: Match; back?: "today" | "calendar"; compact?: boolean; heat?: DayHeat | null }) {
   const w = sessionWorkout(s);
+  const hot = heat && heat.note && w?.sport === "running" && s.status === "planned" ? heat : null;
+  const z = hot ? heatZones(baseZ, hot.slowdownPct) : baseZ;
   const changed = !!s.original && s.rule && s.rule !== "kept";
   return (
     <article className={`session t-${s.session_type}${s.status === "skipped" ? " skipped" : ""}`}>
@@ -31,12 +37,13 @@ export function SessionCard({ s, z, match, back = "today", compact }: { s: Sessi
       </h3>
       {changed ? (
         <div className="rule-note" role="note">
-          <strong>Changed this morning.</strong> {s.reason}
+          <strong>{MORNING_RULES.includes(s.rule ?? "") ? "Changed this morning." : "Changed."}</strong> {s.reason}
           {s.original?.title ? <span className="muted"> Planned: {s.original.title}.</span> : null}
         </div>
       ) : s.rule === "kept" && s.reason ? (
         <p className="small muted">{s.reason}</p>
       ) : null}
+      {hot && !compact ? <p className="small heat-note">Hot at {String(hot.hour).padStart(2, "0")}:00: {hot.note}</p> : null}
       {w && !compact ? <WorkoutSteps w={w} z={z} compact /> : w ? <p className="small muted" style={{ margin: 0 }}>{s.planned_duration_s ? fmtDuration(s.planned_duration_s) : ""}{s.planned_tss ? `, ${Math.round(s.planned_tss)} TSS` : ""}</p> : null}
       {!compact ? (
         <div className="row" style={{ gap: 6, marginTop: 10 }}>

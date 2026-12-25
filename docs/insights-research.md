@@ -1,7 +1,7 @@
 # Insights: targets and sources
 
-Every gap check in `src/lib/insights/checks.ts` compares one of your numbers with a target from this page.
-The app cites the same sources in one line on each card (`src/lib/insights/sources.ts`).
+Every gap check in `src/engine/insights/checks.ts` compares one of your numbers with a target from this page.
+The app cites the same sources in one line on each card (`src/engine/insights/sources.ts`).
 Targets are starting values. Sprint 7 replaces the fixed ones with thresholds learned from your own data.
 
 A check needs enough data to say anything. When it does not have it, the area shows "not enough data" rather than a guess.

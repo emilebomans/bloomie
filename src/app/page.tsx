@@ -1,24 +1,42 @@
 // Today: readiness, fitness/fatigue/form and the latest sessions.
 // The plan card arrives in sprint 3, the charts in sprint 2.
+import { nutritionDay } from "@/lib/data/nutrition-day.ts";
+import { FuelCard } from "@/components/nutrition/FuelCard.tsx";
 import Link from "next/link";
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server.ts";
 import { syncRecent } from "@/lib/sync-recent.ts";
-import { readinessFor, type HealthDay } from "@/lib/metrics/readiness.ts";
-import { addDays, daysBetween, todayIso } from "@/lib/metrics/dates.ts";
+import { addDays, daysBetween, todayIso } from "@/engine/metrics/dates.ts";
 import { TIME_ZONE } from "@/lib/env.ts";
-import { DISTANCE_PEAKS, DURATION_PEAKS, PEAK_WINDOWS, rampRates, top3, type LoadRow as AnalyticsLoad } from "@/lib/analytics.ts";
+import { DISTANCE_PEAKS, DURATION_PEAKS, PEAK_WINDOWS, rampRates, top3, type LoadRow as AnalyticsLoad } from "@/engine/shared/analytics.ts";
 import { loadEfforts } from "@/lib/data/peaks.ts";
 import { hrBands, latestZones } from "@/lib/data/zones.ts";
-import { intensitySplit, addSplit } from "@/lib/intensity.ts";
-import { fmtDayShort, fmtDuration, fmtHours, mondayOf } from "@/lib/format.ts";
+import { intensitySplit, addSplit } from "@/engine/shared/intensity.ts";
+import { fmtDayShort, fmtDuration, fmtHours, mondayOf } from "@/engine/shared/format.ts";
 import { Ribbon } from "@/components/Ribbon.tsx";
-import { loadExperiments, loadInsightContext, loadResponses } from "@/lib/data/insights.ts";
-import { dailyLine, evaluate } from "@/lib/insights/engine.ts";
+import { loadExperiments } from "@/lib/data/insights.ts";
+import { getAthleteState } from "@/lib/data/state.ts";
+import { getFlags } from "@/lib/data/settings.ts";
+import { systemHealth } from "@/lib/health.ts";
+import { ReadinessCard } from "@/components/ReadinessCard.tsx";
+import { heatFor } from "@/lib/weather.ts";
 import { SEVERITY } from "@/components/insights/InsightCard.tsx";
 import { applyMorningRules, loadSessions, planZones } from "@/lib/data/plan.ts";
-import { matchPlan } from "@/lib/plan/compliance.ts";
+import { matchPlan } from "@/engine/plan/compliance.ts";
 import { SessionCard } from "@/components/plan/SessionCard.tsx";
+import { recentPlanChanges } from "@/lib/data/plan-changes.ts";
+import { PlanChanges } from "@/components/plan/PlanChanges.tsx";
+import { latestReplan, loadLevels } from "@/lib/data/compiler.ts";
+import { variantsFor, VARIANT_LABEL } from "@/engine/plan/variants.ts";
+import { zoneSuggestion } from "@/engine/plan/zone-suggest.ts";
+import { sessionWorkout } from "@/lib/data/plan.ts";
+import { ReplanCard, VariantPicker, ZoneCard } from "@/components/plan/AdaptiveCards.tsx";
+import type { Workout } from "@/engine/plan/library.ts";
+import { notesForToday } from "@/lib/data/notes.ts";
+import { loadFacts } from "@/lib/data/memory.ts";
+import { CoachNotes } from "@/components/CoachNote.tsx";
+import { RpeTap, type Unrated } from "@/components/RpeTap.tsx";
+import { saveRpe } from "@/app/activity/[id]/actions.ts";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60; // room for the "Sync now" action
@@ -32,21 +50,23 @@ async function syncNow() {
   revalidatePath("/");
 }
 
-type HealthRow = { date: string; hrv_ms: number | null; resting_hr: number | null; sleep_h: number | null };
-type LoadRow = { date: string; ctl: number; atl: number; tsb: number; ramp7: number | null };
 type ActivityRow = { id: number; local_date: string; name: string | null; sport: string; duration_s: number | null; distance_m: number | null; tss: number | null };
 
-export default async function Today() {
+export default async function Today({ searchParams }: { searchParams: Promise<{ checkin?: string; changed?: string; adapted?: string; kind?: string; blocked?: string; replanned?: string; zones?: string; rated?: string }> }) {
+  const q = await searchParams;
   const supabase = await createClient();
   const today = todayIso(TIME_ZONE);
 
-  const [health, load, activities, lastSync] = await Promise.all([
-    supabase.from("daily_health").select("date, hrv_ms, resting_hr, sleep_h").gte("date", addDays(today, -61)).order("date"),
-    supabase.from("daily_load").select("date, ctl, atl, tsb, ramp7").lte("date", today).order("date", { ascending: false }).limit(1),
+  const [activities, lastSync] = await Promise.all([
     supabase.from("activities").select("id, local_date, name, sport, duration_s, distance_m, tss").order("start_time", { ascending: false }).limit(7),
     supabase.from("sync_runs").select("finished_at, ok").order("started_at", { ascending: false }).limit(1),
   ]);
   const weekStart = mondayOf(today);
+  // One-tap RPE: the last 3 days' sessions without one (Sprint 15).
+  const recentActs = ((activities.data ?? []) as Unrated[]).filter((a) => a.local_date >= addDays(today, -2));
+  const ratedRes = recentActs.length ? await supabase.from("workout_logs").select("activity_id").in("activity_id", recentActs.map((a) => a.id)).not("rpe", "is", null) : { data: [] };
+  const rated = new Set(((ratedRes.data ?? []) as { activity_id: number }[]).map((r) => Number(r.activity_id)));
+  const unrated = recentActs.filter((a) => !rated.has(a.id)).slice(0, 3);
   const [loadHist, weekActs, zones, efforts] = await Promise.all([
     supabase.from("daily_load").select("date, tss, ctl, atl, tsb").gte("date", addDays(today, -40)).lte("date", today).order("date"),
     supabase.from("activities").select("id, duration_s").gte("local_date", weekStart).lte("local_date", today),
@@ -74,17 +94,8 @@ export default async function Today() {
     }
   }
 
-  const history: HealthDay[] = ((health.data ?? []) as HealthRow[]).map((h) => ({
-    date: h.date,
-    hrvMs: num(h.hrv_ms),
-    restingHr: num(h.resting_hr),
-    sleepH: num(h.sleep_h),
-  }));
-  const r = readinessFor(today, history);
-
-  // Insights: at most one line, only when something is urgent or new today.
-  const [ictx, responses, experiments] = await Promise.all([loadInsightContext(supabase, today), loadResponses(supabase), loadExperiments(supabase)]);
-  const line = dailyLine(evaluate(ictx, responses));
+  const [experiments, flags] = await Promise.all([loadExperiments(supabase), getFlags(supabase)]);
+  const health = flags.health_card ? await systemHealth(supabase) : null;
   const isSunday = new Date(`${today}T00:00:00Z`).getUTCDay() === 0;
   const running = experiments.find((e) => e.status === "running" && e.start_date <= today);
   // Plan: the morning rules run in the 05:30 sync; this catches a late night's data.
@@ -94,11 +105,21 @@ export default async function Today() {
   } catch {
     morning = null;
   }
+  // Readiness, load and the insight line come from today's snapshot (rebuilt if anything changed since).
+  const state = await getAthleteState(supabase, today);
+  // Insights: at most one line, only when something is urgent or new today.
+  const line = state.insights.daily;
   const tomorrow = addDays(today, 1);
-  const [planned, todayActs, nextEvent] = await Promise.all([
+  const [heatToday, heatTomorrow] = await Promise.all([heatFor(supabase, today, today, TIME_ZONE), heatFor(supabase, tomorrow, today, TIME_ZONE)]);
+  // Sprint 18: today's fuel (never blocks the page).
+  const fuel = await nutritionDay(supabase, today, today, TIME_ZONE).catch(() => null);
+  const nowParts = new Date().toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", hour12: false, timeZone: TIME_ZONE }).split(":");
+  const nowMin = Number(nowParts[0]) * 60 + Number(nowParts[1]);
+  const [planned, todayActs, nextEvent, changes] = await Promise.all([
     loadSessions(supabase, today, tomorrow),
     supabase.from("activities").select("id, local_date, sport, duration_s, tss").eq("local_date", today),
     supabase.from("events").select("name, date, priority").gte("date", today).order("priority").order("date").limit(1),
+    flags.undo_bar ? recentPlanChanges(supabase, { limit: 2, sinceDays: 2 }) : Promise.resolve([]),
   ]);
   const pz = planZones(zones);
   const todayPlan = planned.filter((x) => x.date === today);
@@ -109,7 +130,34 @@ export default async function Today() {
     today,
   ).byPlan;
   const ev = (nextEvent.data?.[0] ?? null) as { name: string; date: string; priority: string } | null;
-  const l = (load.data?.[0] ?? null) as LoadRow | null;
+
+  // Sprint 12: versions of today's key session, the weekly re-plan and suggested zones.
+  const [levels, readyRow, replan, estRows, dismissed, notes, facts] = await Promise.all([
+    loadLevels(supabase, today).catch(() => null),
+    supabase.from("readiness_daily").select("color").eq("date", today).maybeSingle(),
+    latestReplan(supabase, today).catch(() => null),
+    supabase.from("threshold_estimates").select("date, quality, lthr, lt1_hr, lt2_mps").gte("date", addDays(today, -20)).order("date", { ascending: false }),
+    supabase.from("settings").select("value").eq("key", "zones.dismissed").maybeSingle(),
+    notesForToday(supabase, today).catch(() => []),
+    loadFacts(supabase).catch(() => []),
+  ]);
+  const remember = facts.find((f) => !f.confirmed && f.source === "behaviour") ?? null;
+  const readiness = ((readyRow.data as { color: "green" | "amber" | "red" } | null)?.color ?? null);
+  const variantsBy = new Map(
+    todayPlan
+      .filter((x) => x.status === "planned" && levels)
+      .map((x) => {
+        const base = (x.original?.structure?.workout as Workout | undefined) ?? sessionWorkout(x);
+        return [x.id, base ? variantsFor(base, levels!, pz, readiness) : []] as const;
+      }),
+  );
+  const suggestion = zoneSuggestion(
+    ((estRows.data ?? []) as { date: string; quality: string; lthr: number | null; lt1_hr: number | null; lt2_mps: number | null }[]).map((e) => ({ date: e.date, quality: e.quality, lthr: e.lthr === null ? null : Number(e.lthr), lt1Hr: e.lt1_hr === null ? null : Number(e.lt1_hr), lt2Mps: e.lt2_mps === null ? null : Number(e.lt2_mps) })),
+    zones ? { lthr: zones.lthr, lt1Hr: zones.lt1_hr, thresholdPace: zones.threshold_pace_s_per_km === null ? null : Number(zones.threshold_pace_s_per_km) } : null,
+    today,
+  );
+  const showSuggestion = suggestion && (dismissed.data as { value: string } | null)?.value !== suggestion.key ? suggestion : null;
+  const l = state.load;
   const sync = lastSync.data?.[0] as { finished_at: string | null; ok: boolean | null } | undefined;
 
   return (
@@ -126,22 +174,45 @@ export default async function Today() {
         </form>
       </div>
 
+      {health && !health.ok ? (
+        <section className="panel health-bad" aria-label="Problem" style={{ marginBottom: 16 }}>
+          <h3>Bloomie needs attention</h3>
+          <ul className="small" style={{ margin: "0 0 6px" }}>
+            {health.problems.map((p) => <li key={p.kind}>{p.text}</li>)}
+          </ul>
+          <Link href="/settings/system" className="small">Details in Settings → System</Link>
+        </section>
+      ) : null}
       {line ? (
         <section className={`insight sev${line.severity}`} aria-label="Insight" style={{ marginBottom: 16 }}>
           <div className="today-insight">
             <strong>{SEVERITY[line.severity]}: {line.title}</strong>
-            <Link href={`/insights#${line.key.replace(".", "-")}`} className="small">See why</Link>
+            <Link href={`/plan/insights#${line.key.replace(".", "-")}`} className="small">See why</Link>
           </div>
-          <p className="small" style={{ margin: "4px 0 0" }}>{line.chosenAction}</p>
+          <p className="small" style={{ margin: "4px 0 0" }}>{line.action}</p>
         </section>
       ) : null}
       {isSunday || running ? (
         <p className="small" style={{ marginTop: 0 }}>
-          {isSunday ? <Link href="/insights?view=week">Your weekly review is ready</Link> : null}
+          {isSunday ? <Link href="/plan/insights?view=week">Your weekly review is ready</Link> : null}
           {isSunday && running ? " · " : null}
-          {running ? <Link href="/insights?view=experiments">Experiment: {running.title}, day {Math.min(daysBetween(running.start_date, today) + 1, daysBetween(running.start_date, running.end_date) + 1)}</Link> : null}
+          {running ? <Link href="/plan/insights?view=experiments">Experiment: {running.title}, day {Math.min(daysBetween(running.start_date, today) + 1, daysBetween(running.start_date, running.end_date) + 1)}</Link> : null}
         </p>
       ) : null}
+
+      {q.checkin ? <p className="notice" role="status" style={{ marginBottom: 12 }}>Checked in.{q.changed ? ` ${q.changed} session${q.changed === "1" ? "" : "s"} eased; see the plan below, and Undo if you disagree.` : ""}</p> : null}
+      {q.adapted !== undefined ? <p className="notice" role="status" style={{ marginBottom: 12 }}>{q.adapted === "0" ? "Nothing in the plan needed changing." : `${q.adapted} session${q.adapted === "1" ? "" : "s"} eased. Each shows why on its day; Undo is under Recent plan changes.`}</p> : null}
+
+      <ReadinessCard state={state} today={today} />
+
+      {q.rated ? <p className="notice" role="status" style={{ marginBottom: 12 }}>RPE saved; the session&apos;s load is updated.</p> : null}
+      <RpeTap items={unrated} action={saveRpe} />
+
+      {q.blocked ? <p className="notice warn" role="alert" style={{ marginBottom: 12 }}>Not changed: {q.blocked}</p> : null}
+      {q.zones ? <p className="notice" role="status" style={{ marginBottom: 12 }}>Zones updated. New sessions and targets use them from today.</p> : null}
+      <CoachNotes notes={notes} remember={remember} />
+      {showSuggestion && zones ? <ZoneCard s={showSuggestion} current={{ lthr: zones.lthr }} /> : null}
+      {replan ? <ReplanCard r={replan} /> : null}
 
       <section className="panel" aria-label="Today's plan">
         <div className="chart-head">
@@ -149,7 +220,12 @@ export default async function Today() {
           {ev ? <span className="small muted">{ev.name} in {daysBetween(today, ev.date) >= 14 ? `${Math.floor(daysBetween(today, ev.date) / 7)} weeks` : `${daysBetween(today, ev.date)} days`}</span> : null}
         </div>
         {todayPlan.length ? (
-          todayPlan.map((x) => <SessionCard key={x.id} s={x} z={pz} match={todayMatch.get(x.id)} />)
+          todayPlan.map((x) => (
+            <div key={x.id}>
+              <SessionCard s={x} z={pz} match={todayMatch.get(x.id)} heat={heatToday} />
+              {todayMatch.get(x.id)?.activityId ? null : <VariantPicker sessionId={x.id} current={x.title ?? ""} chosen={x.variant ? VARIANT_LABEL[x.variant].toLowerCase() : null} variants={variantsBy.get(x.id) ?? []} />}
+            </div>
+          ))
         ) : (
           <p className="muted small" style={{ margin: 0 }}>Nothing planned today. <Link href="/plan">Plan</Link></p>
         )}
@@ -159,20 +235,15 @@ export default async function Today() {
         {tomorrowPlan.length ? (
           <div style={{ marginTop: 14 }}>
             <p className="small muted" style={{ margin: "0 0 4px" }}>Tomorrow</p>
-            {tomorrowPlan.map((x) => <SessionCard key={x.id} s={x} z={pz} compact />)}
+            {heatTomorrow?.note && tomorrowPlan.some((x) => x.session_type !== "rest") ? <p className="small muted heat-note" style={{ margin: "0 0 6px" }}>Tomorrow at {String(heatTomorrow.hour).padStart(2, "0")}:00: {heatTomorrow.note}</p> : null}
+            {tomorrowPlan.map((x) => <SessionCard key={x.id} s={x} z={pz} compact heat={heatTomorrow} />)}
           </div>
         ) : null}
       </section>
 
-      <section className="panel" aria-label="Readiness">
-        <h3>Recovery</h3>
-        <div className="stats">
-          <Card title="HRV" unit="ms" value={r.hrv.value} note={r.hrv.bandLow !== null ? `normal ${r.hrv.bandLow} to ${r.hrv.bandHigh}` : "needs 14 nights"} warn={r.hrv.status === "below"} />
-          <Card title="Resting HR" unit="bpm" value={r.restingHr.value} note={r.restingHr.delta !== null ? `${signed(r.restingHr.delta)} vs 30-day` : ""} warn={r.flags.includes("rhr_elevated")} />
-          <Card title="Sleep" unit="h" value={r.sleepH} note="" warn={r.flags.includes("short_sleep")} />
-        </div>
-        <p className="small" style={{ marginTop: 12, marginBottom: 0 }}><Link href={`/metrics/${today}`}>Log how you feel today</Link></p>
-      </section>
+      {fuel ? <FuelCard d={fuel} nowMin={nowMin} /> : null}
+
+      <PlanChanges changes={changes} back="/" />
 
       <section className="panel" aria-label="Training load">
         <h3>Training load</h3>
@@ -239,10 +310,6 @@ function Card(p: { title: string; unit: string; value: number | null; note: stri
       <div className="small muted">{p.note}</div>
     </div>
   );
-}
-
-function num(v: unknown): number | null {
-  return v === null || v === undefined ? null : Number(v);
 }
 
 function signed(n: number): string {

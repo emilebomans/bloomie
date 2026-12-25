@@ -1,17 +1,17 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { addDays } from "../metrics/dates.ts";
-import { num } from "../format.ts";
-import { readinessFor } from "../metrics/readiness.ts";
+import { addDays } from "../../engine/metrics/dates.ts";
+import { num } from "../../engine/shared/format.ts";
+import { readinessFor } from "../../engine/metrics/readiness.ts";
 import { loadEfforts } from "./peaks.ts";
 import { loadSessions } from "./plan.ts";
 import { loadExperiments } from "./insights.ts";
-import { predictRace, type CsInput, type Prediction } from "../predict/race.ts";
-import { loadForecast, raceDayVerdict, trend, type Trend } from "../predict/forecast.ts";
-import { riskReport, type RiskReport } from "../predict/risk.ts";
-import { calibrate, type Calibration } from "../predict/lactate.ts";
-import { experimentResult, EXPERIMENT_METRICS, type ExperimentMetric } from "../insights/engine.ts";
-import type { DailyLoad } from "../metrics/load.ts";
-import type { Ctx } from "../insights/types.ts";
+import { predictRace, type CsInput, type Prediction } from "../../engine/predict/race.ts";
+import { loadForecast, raceDayVerdict, trend, type Trend } from "../../engine/predict/forecast.ts";
+import { riskReport, type RiskReport } from "../../engine/predict/risk.ts";
+import { calibrate, type Calibration } from "../../engine/predict/lactate.ts";
+import { experimentResult, EXPERIMENT_METRICS, type ExperimentMetric } from "../../engine/insights/engine.ts";
+import type { DailyLoad } from "../../engine/metrics/load.ts";
+import type { Ctx } from "../../engine/insights/types.ts";
 
 export const STANDARD = [
   { label: "5K", m: 5000 },
@@ -90,7 +90,7 @@ export async function loadPredictions(db: SupabaseClient, ctx: Ctx): Promise<Pre
     forecast: { history, ahead, to, event: aRace, verdict: aRace ? raceDayVerdict(ahead, aRace.date) : null, planned: sessions.length > 0 },
     hrv: { trend: trend(ctx.days.map((d) => ({ date: d.date, value: d.hrv })), today), band: r.hrv.bandLow !== null && r.hrv.bandHigh !== null ? [r.hrv.bandLow, r.hrv.bandHigh] : null },
     rhr: { trend: trend(ctx.days.map((d) => ({ date: d.date, value: d.rhr })), today), baseline: r.restingHr.baseline30 },
-    risk: riskReport({ health: ctx.days.map((d) => ({ date: d.date, hrvMs: d.hrv, restingHr: d.rhr, sleepH: d.sleepH, stress: d.stress })), load: ctx.load.map((l) => ({ date: l.date, tss: l.tss, tsb: l.tsb })), badDays: bad }, today),
+    risk: riskReport({ health: ctx.days.map((d) => ({ date: d.date, hrvMs: d.hrv, restingHr: d.rhr, sleepH: d.sleepH, stress: d.stress })), load: ctx.load.map((l) => ({ date: l.date, tss: l.tss, tsb: l.tsb })), badDays: bad, logs: ctx.logs }, today),
     calibration: calibrate(((lacRes.data ?? []) as { mmol: number; pace_s_per_km: number | null }[]).map((x) => ({ mmol: Number(x.mmol), paceSPerKm: num(x.pace_s_per_km) })), cs?.csMps ?? null),
     worked,
   };

@@ -1,6 +1,6 @@
 # Planning: templates, the annual training plan and the morning rules
 
-Code: `src/lib/plan/`. Everything here is a pure function with tests in `plan.test.ts`.
+Code: `src/engine/plan/`. Everything here is a pure function with tests in `plan.test.ts`.
 
 ## Templates
 
@@ -42,7 +42,7 @@ They run in the 05:30 sync, and again when Today opens if last night's data arri
 | Recover | HRV under the band today and as a 7-day mean, or any two of: HRV low today, resting HR +5 bpm, sleep under 6 h, form under −30 | Quality becomes an easy run, the long run is cut 30%, the second session of a double day is dropped |
 | Trim | One of those signals | Quality loses about 20% of its reps, a double day keeps only its morning session, the long run is cut 15% after a short night |
 
-The signal thresholds are the readiness defaults in `src/lib/metrics/readiness.ts`.
+The signal thresholds are the readiness defaults in `src/engine/metrics/readiness.ts`.
 
 ## Planned against completed
 

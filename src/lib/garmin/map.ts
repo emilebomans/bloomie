@@ -5,6 +5,8 @@
 // The full JSON is always kept in `raw`. After the first real sync, check a
 // few rows (see README, "First sync check") and adjust the pickers here.
 
+import { healthFromSleep, healthFromSummary, type HealthExt, type SleepExt } from "../../engine/metrics/health-ext.ts";
+
 type Json = Record<string, unknown>;
 
 export type ActivityRow = {
@@ -24,7 +26,7 @@ export type ActivityRow = {
   raw: Json;
 };
 
-export type HealthRow = {
+export type HealthRow = Partial<HealthExt> & Partial<SleepExt> & {
   date: string;
   hrv_ms?: number | null;
   hrv_weekly_ms?: number | null;
@@ -90,6 +92,7 @@ export function mapSleep(json: unknown): HealthRow[] {
       date,
       sleep_h: seconds === null ? null : Math.round((seconds / 3600) * 100) / 100,
       sleep_score: num(overall.value) ?? num(dto.sleepScore) ?? num(dto.overallSleepScore),
+      ...healthFromSleep(r),
       raw: { sleep: r },
     }];
   });
@@ -104,6 +107,7 @@ export function mapDailySummaries(json: unknown): HealthRow[] {
       // Personal API nests these: heartRate.restingValue, stress.avgLevel.
       resting_hr: num(obj(r.heartRate).restingValue) ?? num(r.restingHeartRate) ?? num(r.restingHeartRateValue),
       stress_avg: num(obj(r.stress).avgLevel) ?? num(r.averageStressLevel),
+      ...healthFromSummary(r),
       raw: { summary: r },
     }];
   });

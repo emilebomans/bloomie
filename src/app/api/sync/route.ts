@@ -4,7 +4,7 @@ import { syncRecent } from "@/lib/sync-recent.ts";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
-export const maxDuration = 60;
+export const maxDuration = 300; // the nightly job does more since Sprint 13; Vercel's Fluid compute allows up to 300 s
 
 export async function GET(request: NextRequest) {
   const secret = process.env.CRON_SECRET;

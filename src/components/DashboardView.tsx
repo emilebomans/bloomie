@@ -1,9 +1,9 @@
 import Link from "next/link";
 import { StackedBars } from "@/components/viz/StackedBars.tsx";
 import { SegmentedBar } from "@/components/viz/SegmentedBar.tsx";
-import { familiesPresent, type Week } from "@/lib/analytics.ts";
-import { FAMILY_LABEL } from "@/lib/sports.ts";
-import { fmtHours } from "@/lib/format.ts";
+import { familiesPresent, type Week } from "@/engine/shared/analytics.ts";
+import { FAMILY_LABEL } from "@/engine/shared/sports.ts";
+import { fmtHours } from "@/engine/shared/format.ts";
 
 export const WEEK_RANGES = [
   { key: "12", label: "12 weeks" },
@@ -42,7 +42,7 @@ export function DashboardView({ range, weeks, bands }: { range: string; weeks: W
       </div>
       <nav className="filters" aria-label="Date range">
         {WEEK_RANGES.map((r) => (
-          <Link key={r.key} href={`/dashboard?weeks=${r.key}`} aria-current={r.key === range ? "true" : undefined}>{r.label}</Link>
+          <Link key={r.key} href={`/metrics/load?weeks=${r.key}`} aria-current={r.key === range ? "true" : undefined}>{r.label}</Link>
         ))}
       </nav>
 

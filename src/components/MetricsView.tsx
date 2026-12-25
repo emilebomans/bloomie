@@ -1,7 +1,8 @@
+import type React from "react";
 import Link from "next/link";
-import { addDays } from "@/lib/metrics/dates.ts";
-import { fmtDayLong, num } from "@/lib/format.ts";
-import { readinessFor, type HealthDay } from "@/lib/metrics/readiness.ts";
+import { addDays } from "@/engine/metrics/dates.ts";
+import { fmtDayLong, num } from "@/engine/shared/format.ts";
+import { readinessFor, type HealthDay } from "@/engine/metrics/readiness.ts";
 import { BandBars } from "@/components/Charts.tsx";
 
 export type Health = { date: string; hrv_ms: number | null; hrv_weekly_ms: number | null; resting_hr: number | null; sleep_h: number | null; sleep_score: number | null; stress_avg: number | null; raw: Record<string, any> };
@@ -23,9 +24,26 @@ export type MetricsData = {
   log: Log | null;
   saved: boolean;
   action: (formData: FormData) => void | Promise<void>;
+  /** Sprint 17: the day's steps, calories, intensity minutes, Body Battery and breathing, and the 90-day trends. */
+  ext?: DayExt | null;
+  trends?: React.ReactNode;
 };
 
-export function MetricsView({ date, today, rows, log, saved, action }: MetricsData) {
+export type DayExt = {
+  steps: number | null;
+  floors: number | null;
+  active_kcal: number | null;
+  im_moderate: number | null;
+  im_vigorous: number | null;
+  bb_charged: number | null;
+  nap_s: number | null;
+  resp_sleep: number | null;
+  resp_avg: number | null;
+  respBaseline: number | null;
+  respDelta: number | null;
+};
+
+export function MetricsView({ date, today, rows, log, saved, action, ext = null, trends = null }: MetricsData) {
   const h = rows.find((r) => r.date === date) ?? null;
 
   // HRV chart: last 30 days, each day with its own 60-day normal band and 7-day mean,
@@ -68,6 +86,13 @@ export function MetricsView({ date, today, rows, log, saved, action }: MetricsDa
             <Stat k="Resting HR" v={h.resting_hr ? String(Math.round(Number(h.resting_hr))) : ""} unit="bpm" />
             <Stat k="Stress" v={h.stress_avg ? String(Math.round(Number(h.stress_avg))) : ""} unit="avg" />
             {bb ? <Stat k="Body battery" v={`${bb.minValue ?? "?"} to ${bb.maxValue ?? "?"}`} /> : null}
+            {ext?.bb_charged != null ? <Stat k="Charged overnight" v={String(ext.bb_charged)} warn={ext.bb_charged < 30} /> : null}
+            {ext?.resp_sleep != null ? <Stat k="Breathing in sleep" v={ext.resp_sleep.toFixed(1)} unit={ext.respBaseline !== null ? `/min (normal ${ext.respBaseline})` : "/min"} warn={(ext.respDelta ?? 0) >= 1} /> : null}
+            {ext?.steps != null ? <Stat k="Steps" v={ext.steps.toLocaleString("en-GB")} /> : null}
+            {ext?.floors ? <Stat k="Floors" v={String(ext.floors)} /> : null}
+            {ext?.active_kcal != null ? <Stat k="Active calories" v={String(ext.active_kcal)} unit="kcal" /> : null}
+            {ext && (ext.im_moderate || ext.im_vigorous) ? <Stat k="Intensity minutes" v={String((ext.im_moderate ?? 0) + 2 * (ext.im_vigorous ?? 0))} unit={`(${ext.im_vigorous ?? 0} vigorous)`} /> : null}
+            {ext?.nap_s ? <Stat k="Nap" v={String(Math.round(ext.nap_s / 60))} unit="min" /> : null}
           </div>
         ) : (
           <p className="muted">No watch data for this day yet.</p>
@@ -85,6 +110,8 @@ export function MetricsView({ date, today, rows, log, saved, action }: MetricsDa
           />
         </div>
       </section>
+
+      {trends}
 
       <form action={action} className="panel">
         <input type="hidden" name="date" value={date} />

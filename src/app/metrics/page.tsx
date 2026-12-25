@@ -1,5 +1,5 @@
 import { redirect } from "next/navigation";
-import { todayIso } from "@/lib/metrics/dates.ts";
+import { todayIso } from "@/engine/metrics/dates.ts";
 import { TIME_ZONE } from "@/lib/env.ts";
 
 export const dynamic = "force-dynamic";

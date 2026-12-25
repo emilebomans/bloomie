@@ -6,8 +6,13 @@ import { createGarminClient, getAccessToken, type GarminClient } from "./garmin/
 import { mapActivity, mapDailySummaries, mapHrv, mapSleep, mergeHealth, records, type ActivityRow } from "./garmin/map.ts";
 import { extractFit, parseFit } from "./garmin/fit.ts";
 import { computeEstimates, isOutdoorRun, saveProfile } from "./thresholds.ts";
-import { loadSeries, sessionTss, type Thresholds } from "./metrics/load.ts";
-import { addDays } from "./metrics/dates.ts";
+import { computeDailyLoad, loadThresholdContext, scoreActivities, storeVo2, writeDailyLoad, writeScores, SCORE_COLS, type ScoreRow } from "./data/load.ts";
+import { emitEvent } from "./data/events.ts";
+import { refreshSummary } from "./summaries.ts";
+import { decayLevels, progressFromActivities, weeklyReplan } from "./data/compiler.ts";
+import { saveDynamics } from "./data/dynamics.ts";
+import type { FitDynamics } from "./garmin/fit.ts";
+import { addDays } from "../engine/metrics/dates.ts";
 
 export type SyncOptions = {
   db: SupabaseClient;
@@ -33,6 +38,8 @@ export type SyncSummary = {
 
 const HEALTH_CHUNK_DAYS = 28;
 const PAGE = 100;
+/** Model summaries written per sync, to stay well inside the free tier. */
+const SUMMARY_LIMIT = 6;
 
 export async function runSync(o: SyncOptions): Promise<SyncSummary> {
   const log = o.log ?? (() => {});
@@ -52,12 +59,14 @@ export async function runSync(o: SyncOptions): Promise<SyncSummary> {
           await db
             .from("activities")
             .upsert(rows.map((r) => ({ ...r, user_id: userId, synced_at: new Date().toISOString() })), { onConflict: "user_id,garmin_id" })
-            .select("id, garmin_id, fit_path, sport, local_date, duration_s, distance_m, avg_hr, gap_speed_mps"),
+            .select(`garmin_id, fit_path, ${SCORE_COLS}`),
         ) as StoredActivity[])
       : [];
     summary.activities = stored.length;
 
     // 2. Original files and laps
+    const newIds = new Set<number>();
+    const dynById = new Map<number, FitDynamics>();
     if (o.downloadFiles !== false) {
       for (const a of stored.filter((s) => !s.fit_path)) {
         try {
@@ -69,11 +78,13 @@ export async function runSync(o: SyncOptions): Promise<SyncSummary> {
           const path = `${userId}/${a.garmin_id}.fit`;
           must(await db.storage.from("fit-files").upload(path, fit, { contentType: "application/octet-stream", upsert: true }));
           const parsed = parseFit(fit);
+          dynById.set(a.id, parsed.dyn);
           const laps = parsed.laps.map((l) => ({ ...l, user_id: userId, activity_id: a.id }));
           if (laps.length) must(await db.from("laps").upsert(laps, { onConflict: "activity_id,lap_index" }));
           if (isOutdoorRun(a.sport)) await saveProfile(db, userId, a, parsed.records);
           must(await db.from("activities").update({ fit_path: path }).eq("id", a.id));
           a.fit_path = path;
+          newIds.add(a.id);
           summary.newFiles++;
           log(`file ${a.garmin_id}: ${laps.length} laps`);
         } catch (e) {
@@ -82,31 +93,23 @@ export async function runSync(o: SyncOptions): Promise<SyncSummary> {
       }
     }
 
-    // 3. Session load (TSS)
-    const zones = must(await db.from("zones").select("*").eq("user_id", userId).order("valid_from")) as ZoneRow[];
-    if (!zones.length) {
+    // 3. Session load, with the right method for each sport, and Garmin's VO2max
+    const ctx = await loadThresholdContext(db, userId);
+    if (!ctx.zones.length) {
       summary.warnings.push("No zones set yet, so TSS was skipped. Add your thresholds (README, step 6).");
     } else if (stored.length) {
-      const laps = (await selectAll(db, "laps", "activity_id, duration_s, distance_m, avg_hr", (q) =>
-        q.in("activity_id", stored.map((s) => s.id)),
-      )) as LapRow[];
-      for (const a of stored) {
-        const t = thresholdsFor(zones, a.local_date);
-        const r = sessionTss(
-          {
-            sport: a.sport,
-            durationS: Number(a.duration_s ?? 0),
-            distanceM: a.distance_m === null ? null : Number(a.distance_m),
-            avgHr: a.avg_hr === null ? null : Number(a.avg_hr),
-            gradeAdjustedSpeedMps: a.gap_speed_mps === null ? null : Number(a.gap_speed_mps),
-            laps: laps
-              .filter((l) => l.activity_id === a.id)
-              .map((l) => ({ durationS: Number(l.duration_s ?? 0), distanceM: nullableNum(l.distance_m), avgHr: nullableNum(l.avg_hr) })),
-          },
-          t,
-        );
-        must(await db.from("activities").update({ tss: r.tss, tss_method: r.method }).eq("id", a.id));
-      }
+      await writeScores(db, await scoreActivities(db, stored, ctx));
+    }
+    await attempt(() => storeVo2(db, userId, stored), "VO2max", summary);
+
+    // 3a. Running, cycling and swim dynamics: Garmin's averages for every activity, the file's detail for new files (Sprint 17)
+    const rawByGarmin = new Map(rows.map((r) => [r.garmin_id, r.raw]));
+    await attempt(() => saveDynamics(db, stored.map((a) => ({ id: a.id, raw: rawByGarmin.get(a.garmin_id) ?? null, fit: dynById.get(a.id) ?? null })), userId), "dynamics", summary);
+
+    // 3b. Strength sets from new files, then titles and summaries for new activities (Sprint 11)
+    const fresh = stored.filter((a) => newIds.has(a.id));
+    for (const a of fresh.slice(0, SUMMARY_LIMIT)) {
+      await attempt(() => refreshSummary(db, a.id, undefined, userId), `summary for activity ${a.garmin_id}`, summary);
     }
 
     // 4. Daily health, in chunks
@@ -123,48 +126,29 @@ export async function runSync(o: SyncOptions): Promise<SyncSummary> {
     }
 
     // 5. Fitness, fatigue and form, rebuilt from the full history
-    summary.loadDays = await rebuildDailyLoad(db, userId, o.to);
+    summary.loadDays = await writeDailyLoad(db, userId, await computeDailyLoad(db, userId, o.to));
 
     // 6. Rolling threshold estimate for the last day of the window (never changes zones)
     await attempt(() => computeEstimates(db, userId, [o.to]), "threshold estimate", summary);
 
+    // 7. Levels from new graded sessions (re-picking the coming week if they moved), the slow fade, and the Sunday re-plan (Sprint 12)
+    await attempt(() => progressFromActivities(db, fresh.map((a) => a.id), o.to, userId), "progression levels", summary);
+    await attempt(() => decayLevels(db, o.to, userId), "level fade", summary);
+    await attempt(() => weeklyReplan(db, o.to, { userId }), "weekly re-plan", summary);
+
     must(await db.from("sync_runs").update({ finished_at: new Date().toISOString(), ok: true, summary }).eq("id", run.id));
+    await emitEvent(db, { type: "sync.run", source: "sync", entity: "sync_run", entityId: run.id, payload: { ok: true, activities: summary.activities, healthDays: summary.healthDays, warnings: summary.warnings.length } }, userId);
     return summary;
   } catch (e) {
     await db.from("sync_runs").update({ finished_at: new Date().toISOString(), ok: false, summary: { ...summary, error: errText(e) } }).eq("id", run.id);
+    await emitEvent(db, { type: "sync.run", source: "sync", entity: "sync_run", entityId: run.id, payload: { ok: false, error: errText(e) } }, userId);
     throw e;
   }
 }
 
-export async function rebuildDailyLoad(db: SupabaseClient, userId: string, through: string): Promise<number> {
-  const acts = (await selectAll(db, "activities", "local_date, tss", (q) => q.eq("user_id", userId))) as { local_date: string; tss: number | null }[];
-  if (!acts.length) return 0;
-  const daily: Record<string, number> = {};
-  for (const a of acts) daily[a.local_date] = (daily[a.local_date] ?? 0) + Number(a.tss ?? 0);
-  const first = Object.keys(daily).sort()[0];
-  const last = maxDate(through, Object.keys(daily).sort().at(-1) as string);
-  const series = loadSeries(daily, first, last).map((d) => ({ ...d, user_id: userId }));
-  for (let i = 0; i < series.length; i += 500) {
-    must(await db.from("daily_load").upsert(series.slice(i, i + 500), { onConflict: "user_id,date" }));
-  }
-  return series.length;
-}
-
 // --- helpers ---------------------------------------------------------------
 
-type StoredActivity = {
-  id: number;
-  garmin_id: number;
-  fit_path: string | null;
-  sport: string;
-  local_date: string;
-  duration_s: number | null;
-  distance_m: number | null;
-  avg_hr: number | null;
-  gap_speed_mps: number | null;
-};
-type LapRow = { activity_id: number; duration_s: number | null; distance_m: number | null; avg_hr: number | null };
-type ZoneRow = { valid_from: string; lthr: number; resting_hr: number; threshold_pace_s_per_km: number | null };
+type StoredActivity = ScoreRow & { garmin_id: number; fit_path: string | null };
 
 async function fetchActivities(garmin: GarminClient, from: string, to: string): Promise<Record<string, unknown>[]> {
   const out: Record<string, unknown>[] = [];
@@ -174,28 +158,6 @@ async function fetchActivities(garmin: GarminClient, from: string, to: string): 
     if (batch.length < PAGE) break;
   }
   return out;
-}
-
-function thresholdsFor(zones: ZoneRow[], date: string): Thresholds {
-  const z = [...zones].reverse().find((r) => r.valid_from <= date) ?? zones[0];
-  const pace = z.threshold_pace_s_per_km === null ? null : Number(z.threshold_pace_s_per_km);
-  return { lthr: Number(z.lthr), restingHr: Number(z.resting_hr), thresholdSpeedMps: pace ? 1000 / pace : null };
-}
-
-// Supabase returns at most 1000 rows per request, so page through.
-async function selectAll(
-  db: SupabaseClient,
-  table: string,
-  columns: string,
-  // The query builder's generic types are deep; `any` keeps this helper simple.
-  filter: (q: any) => any,
-): Promise<unknown[]> {
-  const out: unknown[] = [];
-  for (let from = 0; ; from += 1000) {
-    const page = must(await filter(db.from(table).select(columns)).range(from, from + 999)) as unknown[];
-    out.push(...page);
-    if (page.length < 1000) return out;
-  }
 }
 
 async function attempt(fn: () => Promise<unknown>, what: string, summary: SyncSummary): Promise<unknown> {
@@ -212,16 +174,8 @@ function must<T>(res: { data: T; error: { message: string } | null }): T {
   return res.data;
 }
 
-function nullableNum(v: unknown): number | null {
-  return v === null || v === undefined ? null : Number(v);
-}
-
 function minDate(a: string, b: string): string {
   return a < b ? a : b;
-}
-
-function maxDate(a: string, b: string): string {
-  return a > b ? a : b;
 }
 
 function errText(e: unknown): string {
